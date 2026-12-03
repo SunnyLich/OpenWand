@@ -4351,6 +4351,7 @@ HANDLERS = {
     "native.hotkeys.stop": hotkeys_stop,
     "native.hotkeys.reload": hotkeys_reload,
     "native.context.snapshot": context_snapshot,
+    "native.context.active_app": _active_app,
     "native.context.app_selection": context_app_selection,
     "native.selection.anchor.resolve": selection_anchor_resolve,
     "native.selection.anchor.release": selection_anchor_release,

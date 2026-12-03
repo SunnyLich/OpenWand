@@ -2142,6 +2142,7 @@ class QtProtocolHost:
         self._intent = None
         self._snip = None
         self._bubble = None
+        self._screen_guide = None
         self._rewrite_annotations: dict[str, Any] = {}
         self._rewrite_anchor_stats: dict[str, dict[str, Any]] = {}
         self._chat = None
@@ -2258,6 +2259,9 @@ class QtProtocolHost:
             self._watchdog.stop()
         except Exception:
             pass
+        guide = getattr(self, "_screen_guide", None)
+        if guide is not None:
+            guide.close()
         self._teardown_windows()
 
     def _teardown_windows(self) -> None:
@@ -2394,6 +2398,8 @@ class QtProtocolHost:
             }
         if method == "boundary.status":
             return boundary_status("ui")
+        if method.startswith("ui.screen_guide.") and sys.platform == "win32":
+            return self._screen_guide_request(method.removeprefix("ui.screen_guide."), params)
         if method == "ui.debug.block_event_loop" and os.environ.get("OPENWAND_UI_DEBUG_METHODS"):
             seconds = max(0.0, min(10.0, float(params.get("seconds") or 0.0)))
             time.sleep(seconds)
@@ -4576,7 +4582,8 @@ class QtProtocolHost:
     def _render_reply_response(self, response: ResponseState) -> None:
         if response is not getattr(self, "_reply_response", None):
             return
-        if bool(getattr(self, "_suppress_prompt_bubble", False)):
+        guide = getattr(self, "_screen_guide", None)
+        if bool(getattr(self, "_suppress_prompt_bubble", False)) or (guide is not None and guide.target is not None):
             return
         self._ensure_bubble().sync_response(response)
         signature = repr(response.attachments)
@@ -6642,6 +6649,41 @@ class QtProtocolHost:
 
         QTimer.singleShot(0, _open)
         return {"queued": True, "count": count}
+
+    def _screen_guide_request(self, action: str, params: dict[str, Any]) -> dict[str, Any]:
+        from ui.screen_guide import ScreenGuide
+
+        if self._screen_guide is None and action in {"prepare", "start"}:
+            self._screen_guide = ScreenGuide(self.emit)
+        guide = self._screen_guide
+        if guide is None:
+            return {}
+        if action == "prepare":
+            guide.prepare()
+            return {}
+        if action == "start":
+            def hide_prompt() -> None:
+                if self._chat is not None:
+                    self._chat.hide()
+                if self._bubble is not None:
+                    self._bubble.hide()
+
+            return {"shown": guide.start(int(params.get("hwnd") or 0), params.get("steps"), hide_prompt)}
+        if action == "track":
+            return {"current": guide.track_request(str(params.get("token") or ""), params.get("request_id"))}
+        if action == "result":
+            guide.result(str(params.get("token") or ""), params.get("result") or {})
+            return {}
+        if action == "review":
+            token = str(params.get("token") or "")
+            if not guide.begin_review(token):
+                return {"decision": "cancel"}
+            try:
+                result = self._privacy_review_request(**{key: value for key, value in params.items() if key != "token"})
+            finally:
+                resumed = guide.end_review()
+            return result if resumed else {"decision": "cancel"}
+        return {}
 
     def _privacy_review_request(
         self,

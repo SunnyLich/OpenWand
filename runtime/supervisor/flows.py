@@ -8,6 +8,7 @@ import logging
 import os
 import queue
 import re
+import sys
 import threading
 import time
 import uuid
@@ -19,6 +20,7 @@ from typing import Any, Protocol
 from core.actions.progress import ActionProgress, ActionProgressStage, ActionProgressUpdate
 from core.actions.telemetry import ActionTrace
 from core.attachment_source import DOCUMENT_SUFFIXES
+from core.screen_guide import TOOL_NAME as SCREEN_GUIDE_TOOL
 from core.system.env_utils import mcp_server_id_from_tool, mcp_server_override_key
 from runtime.supervisor import flow_context, flow_estimates, flow_utils, tool_inventory, tool_modes
 from runtime.supervisor.runtime_log import RuntimeEventLog, normalize_severity
@@ -339,6 +341,7 @@ class FlowController:
         self.runtime_log.set_publisher(self._publish_runtime_events)
         self._lock = threading.RLock()
         self._pending: PendingInvocation | None = None
+        self._screen_guide_turn = 0
         self._rewrite_annotations: dict[str, RewriteAnnotationRequest] = {}
         self._rewrite_app_sessions: dict[str, dict[str, Any]] = {}
         self._rewrite_anchor_refreshing: set[str] = set()
@@ -418,6 +421,8 @@ class FlowController:
         self.ui.on_event("ui.context.dropped", self._on_context_dropped)
         self.ui.on_event("ui.context.remove", self._on_context_remove)
         self.ui.on_event("ui.chat.request", self._on_chat_request)
+        self.ui.on_event("ui.screen_guide.scan", self._on_screen_guide_scan)
+        self.ui.on_event("ui.screen_guide.cancel", self._on_screen_guide_cancel)
         self.ui.on_event("ui.chat.context_preview", self._on_chat_context_preview)
         self.ui.on_event("ui.chat.message_actions.requested", self._on_chat_message_actions_requested)
         self.ui.on_event("ui.chat.message_action.requested", self._on_chat_message_action_requested)
@@ -5622,7 +5627,7 @@ class FlowController:
                     timeout=30.0,
                 )
             elif event == "model_tool.ui.request":
-                self._handle_model_tool_ui_request(payload)
+                self._handle_model_tool_ui_request(payload, guide_turn=guide_turn, guide_hwnd=guide_hwnd)
             elif event == "live_file.approval.request":
                 self._handle_live_file_approval_request(payload)
             elif event == "privacy.review.request":
@@ -5645,6 +5650,10 @@ class FlowController:
             allowed_tools = list(stored_tool_context.get("allowed_tools") or allowed_tools)
             pinned_tools = list(stored_tool_context.get("pinned_tools") or pinned_tools)
             file_access_mode = str(stored_tool_context.get("file_access_mode") or file_access_mode)
+        guide_turn, guide_hwnd = self._begin_screen_guide_turn(caller)
+        allowed_tools = [name for name in allowed_tools if name != SCREEN_GUIDE_TOOL]
+        if guide_hwnd:
+            allowed_tools.append(SCREEN_GUIDE_TOOL)
         if self._screenshot_tool_allowed(caller) and "capture_screen" not in allowed_tools:
             allowed_tools.append("capture_screen")
             if "capture_screen" not in pinned_tools:
@@ -6060,9 +6069,76 @@ class FlowController:
             self._notice(message)
         self.refresh_addon_tray_actions()
 
-    def _handle_model_tool_ui_request(self, payload: Any) -> None:
+    def _begin_screen_guide_turn(
+        self, caller: dict[str, Any], hwnd: int | None = None,
+    ) -> tuple[int, int]:
+        """Remember the external app while the model plans the walkthrough."""
+        import config
+
+        if sys.platform != "win32":
+            return 0, 0
+        with self._lock:
+            self._screen_guide_turn += 1
+            turn = self._screen_guide_turn
+        if (
+            str(getattr(config, "CHAT_EXECUTION_MODE", "openwand")).lower() != "openwand"
+            or tool_modes.tool_overrides(caller).get(SCREEN_GUIDE_TOOL) == "off"
+        ):
+            return turn, 0
+        if hwnd is None:
+            active = self._safe_call(self.native, "native.context.active_app", timeout=2.0) or {}
+            hwnd = int(active.get("window_id") or 0)
+        if hwnd:
+            self._fire(self.ui, "ui.screen_guide.prepare")
+        return turn, hwnd
+
+    def _on_screen_guide_scan(self, data: dict[str, Any], _req_id: Any = None) -> None:
+        self._schedule(self._resolve_screen_guide, data)
+
+    def _on_screen_guide_cancel(self, data: dict[str, Any], _req_id: Any = None) -> None:
+        if data.get("target") is not None:
+            self._fire(self.brain, "brain.cancel", {"target": data["target"]})
+
+    def _resolve_screen_guide(self, data: dict[str, Any]) -> None:
+        token = str(data.get("token") or "")
+        if not token:
+            return
+
+        def started(request_id: Any) -> None:
+            tracked = self._safe_call(
+                self.ui, "ui.screen_guide.track", {"token": token, "request_id": request_id}, timeout=3.0,
+            ) or {}
+            if not tracked.get("current"):
+                self._fire(self.brain, "brain.cancel", {"target": request_id})
+
+        def on_event(event: str, payload: Any, _req_id: Any) -> None:
+            if event == "privacy.review.request":
+                self._handle_privacy_review_request(payload, guide_token=token)
+
+        try:
+            result = self._brain_call_with_events(
+                "brain.screen_guide.resolve",
+                {key: data[key] for key in ("steps", "rows", "step", "session", "returning", "dialog")},
+                timeout=620.0, on_event=on_event, on_started=started,
+            )
+        except Exception:
+            log.debug("Screen guide resolution ended before returning a control")
+            result = {}
+        self._fire(self.ui, "ui.screen_guide.result", {
+            "token": token, "result": result if isinstance(result, dict) else {},
+        })
+
+    def _handle_model_tool_ui_request(
+        self, payload: Any, *, guide_turn: int = 0, guide_hwnd: int = 0,
+    ) -> None:
         """Apply a bounded UI request emitted by a successfully executed model tool."""
         request = payload if isinstance(payload, dict) else {}
+        if request.get("action") == SCREEN_GUIDE_TOOL:
+            with self._lock:
+                if not guide_hwnd or guide_turn != self._screen_guide_turn:
+                    return
+            self._fire(self.ui, "ui.screen_guide.start", {"hwnd": guide_hwnd, "steps": request.get("steps")})
+            return
         if str(request.get("action") or "") != "show_virtual_workspace":
             return
         endpoint = str(request.get("endpoint") or "")
@@ -6599,6 +6675,7 @@ class FlowController:
         self._reload_supervisor_config_if_changed()
         query_started = time.monotonic()
         gen = self._new_generation()
+        guide_turn, guide_hwnd = self._begin_screen_guide_turn(pending.caller, pending.intent_target_pid)
         auto_open_chat = bool(getattr(config, "CHAT_OPEN_ON_PROMPT", False))
         suppress_reply_bubble = bool(
             auto_open_chat
@@ -6649,6 +6726,10 @@ class FlowController:
         )
         if configured_harness_workspace:
             params["harness_cwd"] = configured_harness_workspace
+        params["allowed_tools"] = [name for name in params["allowed_tools"] if name != SCREEN_GUIDE_TOOL]
+        if guide_hwnd:
+            params["allowed_tools"].append(SCREEN_GUIDE_TOOL)
+        params["use_tools"] = bool(params["allowed_tools"])
         self._discard_unused_pending_context(pending, params)
         log.info(
             "query context ready in %.2fs prompt_chars=%d ambient_chars=%d "
@@ -6799,7 +6880,7 @@ class FlowController:
                         timeout=30.0,
                     )
             elif event == "model_tool.ui.request":
-                self._handle_model_tool_ui_request(payload)
+                self._handle_model_tool_ui_request(payload, guide_turn=guide_turn, guide_hwnd=guide_hwnd)
             elif event == "live_file.approval.request":
                 self._handle_live_file_approval_request(payload)
             elif event == "privacy.review.request":
@@ -7773,7 +7854,7 @@ class FlowController:
             response_params,
         )
 
-    def _handle_privacy_review_request(self, payload: Any) -> None:
+    def _handle_privacy_review_request(self, payload: Any, *, guide_token: str = "") -> None:
         """Show the pre-send privacy sheet and resolve the blocked brain request."""
         if not isinstance(payload, dict):
             return
@@ -7782,8 +7863,8 @@ class FlowController:
             return
         result = self._safe_call(
             self.ui,
-            "ui.privacy.review.request",
-            payload,
+            "ui.screen_guide.review" if guide_token else "ui.privacy.review.request",
+            {**payload, "token": guide_token} if guide_token else payload,
             timeout=600.0,
         ) or {}
         decision = str(result.get("decision") or "").strip().lower() if isinstance(result, dict) else ""

@@ -16,6 +16,7 @@ import pytest
 
 import config
 from core.actions.progress import ActionProgressStage
+from core.screen_guide import TOOL_NAME as SCREEN_GUIDE_TOOL
 from runtime.supervisor import flow_estimates, tool_modes
 from runtime.supervisor import flows as flows_module
 from runtime.supervisor.flows import FlowController, PendingInvocation
@@ -3495,6 +3496,12 @@ def test_context_policy_failure_contract_fails_closed_at_runtime_boundary():
     assert built.ambient_ctx.endswith("[captured context truncated at safety limit]")
 
 
+def expected_ask_tools(names: list[str]) -> list[str]:
+    if sys.platform == "win32" and config.CHAT_EXECUTION_MODE == "openwand":
+        return [*names, SCREEN_GUIDE_TOOL]
+    return names
+
+
 def test_document_model_mode_preview_does_not_inject_active_document():
     """Verify model-mode document preview does not frontload document text."""
     rows = [
@@ -3523,7 +3530,7 @@ def test_document_model_mode_preview_does_not_inject_active_document():
     assert brain.calls_for("brain.context.active_document")
     assert query["active_document_text"] == ""
     assert query["include_active_document"] is False
-    assert query["allowed_tools"] == ['web_search', 'retrieve_website', 'get_context.documents']
+    assert query["allowed_tools"] == expected_ask_tools(["web_search", "retrieve_website", "get_context.documents"])
     summary_labels = [item["label"] for item in ui.last_call("ui.context.summary")["params"]["items"]]
     assert "App" in summary_labels
     assert "Active document" not in summary_labels
@@ -3552,7 +3559,7 @@ def test_context_modes_map_on_browser_and_git_to_frontloaded_context():
     # memory defaults to "off" and browser/git context is frontloaded rather than
     # offered as tools. Public web tools remain available independently.
     assert query["use_tools"] is True
-    assert query["allowed_tools"] == ['web_search', 'retrieve_website']
+    assert query["allowed_tools"] == expected_ask_tools(["web_search", "retrieve_website"])
     assert query["frontload_tools"] == ["git_status", "git_diff"]
     assert "[Browser/Web]" in query["ambient_text"]
     assert "https://example.test/page" in query["ambient_text"]
@@ -7358,7 +7365,7 @@ def test_caller_tool_overrides_reach_brain_query():
         ui.emit("ui.intent.chosen", {"custom": "run it"})
 
     query = brain.last_call("brain.query")["params"]
-    assert set(query["allowed_tools"]) == {"web_search", "retrieve_website", "my_tool", "other_tool"}
+    assert set(query["allowed_tools"]) == set(expected_ask_tools(["web_search", "retrieve_website", "my_tool", "other_tool"]))
     assert query["pinned_tools"] == ['web_search', 'retrieve_website', 'my_tool']
     assert query["use_tools"] is True
 
@@ -7528,6 +7535,7 @@ def test_off_tool_override_beats_context_dropdown():
                 "retrieve_website": "off",
                 "git_status": "off",
                 "capture_screen": "off",
+                SCREEN_GUIDE_TOOL: "off",
             },
         }
     ]
@@ -8031,6 +8039,43 @@ def test_chat_request_forwards_live_file_activity_to_monitor_link():
     assert activity[0]["relative_path"] == "notes.txt"
 
 
+@pytest.mark.parametrize("method", ["brain.chat", "brain.query"])
+def test_screen_guide_tool_reaches_the_original_window(method, monkeypatch):
+    monkeypatch.setattr(config, "CHAT_EXECUTION_MODE", "openwand")
+    monkeypatch.setattr(flows_module, "sys", type("Windows", (), {"platform": "win32"}))
+    steps = [{"instruction": "Click File", "labels": ["File"]}]
+
+    def model_stream(params, on_event):
+        assert SCREEN_GUIDE_TOOL in params["allowed_tools"]
+        on_event("model_tool.ui.request", {"action": SCREEN_GUIDE_TOOL, "steps": steps}, 1)
+        on_event("reply.done", {"text": "I’ve started the guide."}, 1)
+        return {"text": "I’ve started the guide."}
+
+    native = FakeWorker({"native.context.active_app": lambda _: {"window_id": 42}})
+    brain = FakeWorker(
+        handlers={"brain.screen_guide.resolve": lambda _: {"row": 0, "step": 0, "advance": True}},
+        stream_handlers={method: model_stream},
+    )
+    ui = FakeWorker({"ui.screen_guide.track": lambda _: {"current": True}})
+    flow, _, ui, _, _ = make_flow(native=native, brain=brain, ui=ui)
+    if method == "brain.chat":
+        ui.emit("ui.chat.request", {
+            "request_id": "guide-chat",
+            "messages": [{"role": "user", "content": "Show me where to click to export this file"}],
+        })
+    else:
+        flow._query("Show me where to click to export this file", PendingInvocation(intent_target_pid=42))
+
+    assert ui.last_call("ui.screen_guide.start")["params"] == {"hwnd": 42, "steps": steps}
+    ui.emit("ui.screen_guide.scan", {
+        "session": "guide", "token": "capture", "steps": steps, "rows": ["File"],
+        "step": 0, "returning": False, "dialog": False,
+    })
+    assert ui.last_call("ui.screen_guide.result")["params"] == {
+        "token": "capture", "result": {"row": 0, "step": 0, "advance": True},
+    }
+
+
 def test_model_workspace_tool_event_opens_native_window_without_activation():
     """Successful model workspace work opens its native viewer without stealing focus."""
     endpoint = f"http://127.0.0.1:8765/?token={'t' * 32}"
@@ -8486,7 +8531,7 @@ def test_hotkey_followup_injects_active_chat_file_context():
     assert "Original ambient context" in query["ambient_text"]
     assert "Conversation Context" in query["ambient_text"]
     assert "Conversation File Context" in query["ambient_text"]
-    assert query["allowed_tools"] == ['web_search', 'retrieve_website']
+    assert query["allowed_tools"] == expected_ask_tools(["web_search", "retrieve_website"])
     assert query["pinned_tools"] == ['web_search', 'retrieve_website']
     assert query["file_access_mode"] == "off"
 
@@ -8528,7 +8573,9 @@ def test_hotkey_followup_keeps_current_tools_separate_from_active_chat_tools():
         ui.emit("ui.intent.chosen", {"custom": "Use page and edit that file"})
 
     query = brain.last_call("brain.query")["params"]
-    assert query["allowed_tools"] == ['web_search', 'retrieve_website', 'get_context.documents', 'get_context.browser']
+    assert query["allowed_tools"] == expected_ask_tools([
+        "web_search", "retrieve_website", "get_context.documents", "get_context.browser",
+    ])
     assert query["pinned_tools"] == ['web_search', 'retrieve_website', 'get_context']
     assert query["file_access_mode"] == "off"
     assert query["use_tools"] is True

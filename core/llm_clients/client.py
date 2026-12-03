@@ -28,7 +28,7 @@ from pathlib import Path
 from urllib.parse import urlsplit as _urlsplit
 
 import config
-from core import secret_store
+from core import screen_guide, secret_store
 from core.custom_connections import (
     connection_id as _custom_connection_id,
 )
@@ -524,7 +524,17 @@ def _consume_model_tool_ui_request(name: str, result: str) -> str:
     cleaned = _stdlib_json.dumps(payload, ensure_ascii=False)
     if not isinstance(request, dict):
         return cleaned
-    if str(request.get("action") or "") != "show_virtual_workspace":
+    action = request.get("action")
+    if action == screen_guide.TOOL_NAME and name == screen_guide.TOOL_NAME:
+        callback = getattr(_LIVE_TOOL_CONTEXT, "model_tool_ui_callback", None)
+        steps = screen_guide.read_plan(request.get("steps"))
+        if callback is not None and steps:
+            try:
+                callback({"action": action, "steps": steps})
+            except Exception:
+                pass
+        return cleaned
+    if action != "show_virtual_workspace":
         return cleaned
     try:
         from core.addon_manager import _safe_tray_action_result
@@ -865,6 +875,41 @@ def _execute_background_task_status(inputs: dict) -> str:
 
 def _register_builtin_tools() -> None:
     """Handle register builtin tools for LLM clients client."""
+    if sys.platform == "win32":
+        _TOOL_REGISTRY.register_builtin(ToolSpec(
+            name=screen_guide.TOOL_NAME,
+            description=(
+                "Show a live, click-through walkthrough on the user's current Windows app. "
+                "Use when the user wants help finding controls or doing a task in the current app, "
+                "such as showing where to click to export a PDF. Use the normal answer for a general question. "
+                "Plan the whole route now, including menus and dialogs that will appear later, "
+                "with likely exact text labels and alternatives for each click. "
+                "End at the user's requested action, such as clicking Save. "
+                "OpenWand verifies labels as they become visible. The user does every click."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "steps": {
+                        "type": "array", "minItems": 1, "maxItems": screen_guide.MAX_STEPS,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "instruction": {"type": "string", "maxLength": 120},
+                                "labels": {
+                                    "type": "array", "minItems": 1, "maxItems": screen_guide.MAX_LABELS,
+                                    "items": {"type": "string", "maxLength": 60},
+                                    "description": "Likely visible labels in preference order.",
+                                },
+                            },
+                            "required": ["instruction", "labels"],
+                        },
+                    },
+                },
+                "required": ["steps"],
+            },
+            executor=screen_guide.execute_tool,
+        ))
     _TOOL_REGISTRY.register_builtin(
         ToolSpec(
             name="web_search",
@@ -1513,7 +1558,7 @@ def _get_responses_tool_schemas(
 def _tool_schema_allowed(name: str, allowed_tools: list[str] | None) -> bool:
     """Handle tool schema allowed for LLM clients client."""
     if allowed_tools is None:
-        return True
+        return name != screen_guide.TOOL_NAME
     allowed = set(allowed_tools)
     if name == "get_context":
         return bool({"get_context", "get_context.browser", "get_context.documents"} & allowed)
