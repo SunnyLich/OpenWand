@@ -370,12 +370,13 @@ class FlowController:
         self._background_task_watchers: set[str] = set()
         self._active_reply_stream_id: Any = None
         self._active_reply_stream_generation = 0
+        self._active_chat_reply: tuple[int, str] | None = None
         self._reply_thought_parser = None
         self._tts_lock = threading.RLock()
         self._tts_generation = 0
         self._tts_queue: queue.Queue[str | None] | None = None
         self._tts_sequence_active = False
-        self._reply_bubble_cancelled_generation = 0
+        self._reply_bubble_cancelled_generation: int | None = None
         self._config_mtime = self._current_config_mtime()
         # Speech readiness notices are timed here, outside the audio process.
         # Native STT/TTS initialization can hold that process's GIL, but should
@@ -2564,11 +2565,13 @@ class FlowController:
         with self._lock:
             generation = self._current_generation
             self._reply_bubble_cancelled_generation = generation
-            target = (
-                self._active_reply_stream_id
-                if self._active_reply_stream_generation == generation
-                else None
-            )
+            chat_reply = self._active_chat_reply
+            self._active_chat_reply = None
+            target = None
+            if self._active_reply_stream_generation == generation:
+                target = self._active_reply_stream_id
+                self._active_reply_stream_id = None
+                self._active_reply_stream_generation = 0
         if target is not None:
             self._safe_call(
                 self.brain,
@@ -2580,6 +2583,14 @@ class FlowController:
         self._safe_call(self.audio, "audio.stop", timeout=5.0)
         self._safe_call(self.ui, "ui.reply.reset", timeout=30.0)
         self._safe_call(self.ui, "ui.overlay.state", {"state": "idle"}, timeout=30.0)
+        if chat_reply is not None:
+            self._finish_cancelled_chat_reply(chat_reply[1])
+
+    def _finish_cancelled_chat_reply(self, request_id: str) -> None:
+        """Keep the text already shown and release Chat's send controls."""
+        self._safe_call(
+            self.ui, "ui.chat.done", {"request_id": request_id, "cancelled": True}, timeout=30.0
+        )
 
     def snip_region_selected(self, region: dict[str, Any]) -> None:
         """Handle snip region selected for flow controller."""
@@ -5563,11 +5574,15 @@ class FlowController:
         """Handle chat request for flow controller."""
         import config
 
-        self._reload_supervisor_config_if_changed()
         request_id = str(data.get("request_id") or "")
         messages = data.get("messages") or []
         if not request_id:
             return
+        gen = self._new_generation(chat_request_id=request_id)
+        self._reload_supervisor_config_if_changed()
+
+        def cancelled() -> bool:
+            return not self._is_current(gen) or self._reply_bubble_cancelled(gen)
 
         done_seen = False
         done_payload: dict[str, Any] = {}
@@ -5578,6 +5593,8 @@ class FlowController:
         def on_event(event: str, payload: Any, _req_id: Any = None) -> None:
             """Handle event events."""
             nonlocal done_seen, done_payload, preview_seen
+            if cancelled():
+                return
             if event in {"reply.chunk", "reply.preview"}:
                 payload = dict(payload or {})
                 if event == "reply.preview":
@@ -5704,12 +5721,17 @@ class FlowController:
             log.exception("failed to fetch active project for chat")
 
         try:
-            result = self._brain_call_with_events(
+            if cancelled():
+                return
+            result = self._brain_reply_call_with_events(
                 "brain.chat",
                 chat_params,
                 timeout=self._interactive_llm_timeout_seconds(chat_params),
                 on_event=on_event,
+                generation=gen,
             )
+            if cancelled():
+                return
             final_payload = done_payload if done_seen else (result if isinstance(result, dict) else {})
             text = str((final_payload or {}).get("text") or "")
             file_context = list((final_payload or {}).get("file_context") or [])
@@ -5718,19 +5740,23 @@ class FlowController:
             privacy_report = (final_payload or {}).get("privacy_report")
             self._last_privacy_report = privacy_report if isinstance(privacy_report, dict) else {}
             annotations = self._chat_text_annotations(text, role="assistant")
+            if cancelled():
+                return
             if not done_seen:
                 self._emit_file_context_progress(
                     file_context,
                     chat_request_id=request_id,
                     include_bubble=False,
                 )
-                if text:
+                if text and not cancelled():
                     self._safe_call(
                         self.ui,
                         "ui.chat.chunk",
                         {"request_id": request_id, "text": text},
                         timeout=30.0,
                     )
+            if cancelled():
+                return
             self._safe_call(
                 self.ui,
                 "ui.chat.done",
@@ -5760,6 +5786,8 @@ class FlowController:
                     timeout=30.0,
                 )
         except Exception as exc:  # noqa: BLE001
+            if cancelled():
+                return
             log.exception("chat request failed")
             from core.llm_clients.error_details import from_exception
             info = from_exception(exc)
@@ -5769,6 +5797,10 @@ class FlowController:
                 {"request_id": request_id, "error": info["message"], "provider_error": info},
                 timeout=30.0,
             )
+        finally:
+            with self._lock:
+                if self._active_chat_reply == (gen, request_id):
+                    self._active_chat_reply = None
 
     def chat_context_preview(self, data: dict[str, Any]) -> None:
         """Refresh chat-window context chip token estimates before send."""
@@ -6650,7 +6682,11 @@ class FlowController:
     ) -> threading.Timer:
         """Show one honest progress update only when useful output is late."""
         def show_notice() -> None:
-            if activity_seen.is_set() or not self._is_current(generation):
+            if (
+                activity_seen.is_set()
+                or not self._is_current(generation)
+                or self._reply_bubble_cancelled(generation)
+            ):
                 return
             self._on_reply_chunk(
                 {"text": text, "is_progress": True},
@@ -6785,6 +6821,8 @@ class FlowController:
         def on_event(event: str, payload: Any, _req_id: Any = None) -> None:
             """Handle event events."""
             nonlocal done_seen, first_chunk_seen, reply_parser_finished, preview_seen
+            if not self._is_current(gen) or self._reply_bubble_cancelled(gen):
+                return
             if event in {"reply.chunk", "reply.preview"}:
                 payload = dict(payload or {})
                 if event == "reply.preview":
@@ -6796,8 +6834,6 @@ class FlowController:
                     payload["is_snapshot"] = True
                 response_activity.set()
                 slow_notice_timer.cancel()
-                if not self._is_current(gen):
-                    return
                 if not first_chunk_seen:
                     first_chunk_seen = True
                     log.info("query first reply chunk after %.2fs", time.monotonic() - query_started)
@@ -6816,8 +6852,6 @@ class FlowController:
                         },
                         timeout=30.0,
                     )
-                if self._reply_bubble_cancelled(gen):
-                    return
                 for segment, is_thought, is_progress in self._on_reply_chunk(
                     payload,
                     thought_parser=reply_thought_parser,
@@ -6831,8 +6865,6 @@ class FlowController:
             elif event == "reply.done":
                 response_activity.set()
                 slow_notice_timer.cancel()
-                if not self._is_current(gen):
-                    return
                 done_seen = True
                 self._emit_file_context_progress(
                     list((payload or {}).get("file_context") or []),
@@ -6956,7 +6988,7 @@ class FlowController:
             response_activity.set()
             slow_notice_timer.cancel()
             log.exception("brain query failed after %.2fs", time.monotonic() - query_started)
-            if not self._is_current(gen):
+            if not self._is_current(gen) or self._reply_bubble_cancelled(gen):
                 if early_chat_index is not None:
                     self._safe_call(
                         self.ui,
@@ -6989,7 +7021,7 @@ class FlowController:
         response_activity.set()
         slow_notice_timer.cancel()
         log.info("query brain call finished after %.2fs", time.monotonic() - query_started)
-        if not self._is_current(gen):
+        if not self._is_current(gen) or self._reply_bubble_cancelled(gen):
             if early_chat_index is not None:
                 self._safe_call(
                     self.ui,
@@ -7571,14 +7603,15 @@ class FlowController:
             nonlocal stream_id
             stream_id = req_id
             with self._lock:
-                if generation == self._current_generation:
+                stale = (
+                    generation != self._current_generation
+                    or generation == self._reply_bubble_cancelled_generation
+                )
+                if not stale:
                     self._active_reply_stream_id = req_id
                     self._active_reply_stream_generation = generation
-                    stale = False
-                else:
-                    stale = True
             if stale:
-                # This request was superseded while its worker was starting.
+                # The request was stopped or superseded while its worker was starting.
                 # WorkerClient publishes ids after writing the request, and the
                 # brain host accepts queued cancels, so this cannot miss the race.
                 self._safe_call(
@@ -7602,15 +7635,19 @@ class FlowController:
                     self._active_reply_stream_id = None
                     self._active_reply_stream_generation = 0
 
-    def _new_generation(self) -> int:
+    def _new_generation(self, *, chat_request_id: str = "") -> int:
         """Start a user action and cancel any reply that it supersedes."""
         with self._lock:
             previous_target = self._active_reply_stream_id
             previous_generation = self._active_reply_stream_generation
+            previous_chat_reply = self._active_chat_reply
             self._current_generation = next(self._generation)
             generation = self._current_generation
+            self._active_chat_reply = (generation, chat_request_id) if chat_request_id else None
             if previous_target is not None:
                 self._reply_bubble_cancelled_generation = previous_generation
+                self._active_reply_stream_id = None
+                self._active_reply_stream_generation = 0
         if previous_target is not None:
             self._safe_call(
                 self.brain,
@@ -7618,6 +7655,8 @@ class FlowController:
                 {"target": previous_target},
                 timeout=5.0,
             )
+        if previous_chat_reply is not None:
+            self._finish_cancelled_chat_reply(previous_chat_reply[1])
         return generation
 
     def _is_current(self, generation: int) -> bool:

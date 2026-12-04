@@ -2753,7 +2753,8 @@ def test_bubble_stop_event_hides_bubble_and_cancels_current_tts_queue():
     assert not audio.calls_for("audio.tts.synthesize")
 
 
-def test_bubble_stop_event_cancels_the_active_model_request_and_prevents_late_output():
+@pytest.mark.parametrize("attached_chat", [False, True], ids=["bubble", "with-chat"])
+def test_bubble_stop_event_cancels_the_active_model_request_and_prevents_late_output(attached_chat):
     """The real UI stop event must cancel the request, not merely hide its output."""
     stream_running = threading.Event()
     cancel_received = threading.Event()
@@ -2763,8 +2764,9 @@ def test_bubble_stop_event_cancels_the_active_model_request_and_prevents_late_ou
         on_event("reply.chunk", {"text": "partial "}, 1)
         stream_running.set()
         assert cancel_received.wait(5), "bubble Stop never reached brain.cancel"
-        on_event("reply.done", {"text": "partial "}, 1)
-        return {"text": "partial "}
+        on_event("reply.chunk", {"text": "late output"}, 1)
+        on_event("reply.done", {"text": "partial late output"}, 1)
+        return {"text": "partial late output"}
 
     def cancel_stream(params):
         cancel_targets.append(int(params["target"]))
@@ -2775,7 +2777,10 @@ def test_bubble_stop_event_cancels_the_active_model_request_and_prevents_late_ou
         handlers={"brain.cancel": cancel_stream},
         stream_handlers={"brain.query": query_stream},
     )
-    flow, _native, ui, brain, audio = make_flow(brain=brain)
+    ui = FakeWorker(handlers={
+        "ui.chat.begin_conversation": lambda _: {"started": attached_chat, "conversation_index": 0},
+    })
+    flow, _native, ui, brain, audio = make_flow(brain=brain, ui=ui)
     pending = PendingInvocation(
         caller_idx=0,
         caller={"paste_back": False, "context_memory_mode": "off"},
@@ -2803,6 +2808,14 @@ def test_bubble_stop_event_cancels_the_active_model_request_and_prevents_late_ou
     assert ui.last_call("ui.overlay.state")["params"] == {"state": "idle"}
     assert audio.last_call("audio.stop")
     assert not ui.calls_for("ui.reply.replace"), "cancelled answer resurfaced after Stop"
+    if attached_chat:
+        assert [c["params"]["text"] for c in ui.calls_for("ui.chat.chunk")] == ["partial "]
+        assert ui.last_call("ui.chat.done")["params"] == {
+            "conversation_index": 0, "text": "", "cancelled": True,
+        }
+    else:
+        assert [c["params"]["text"] for c in ui.calls_for("ui.reply.chunk")] == ["partial "]
+        assert not ui.calls_for("ui.chat.add_conversation")
 
 
 def test_rapid_second_intent_cancels_first_and_never_mixes_late_chunks_or_parsers():
@@ -7569,6 +7582,54 @@ def test_chat_request_streams_through_brain_chat():
     done_params = ui.last_call("ui.chat.done")["params"]
     assert done_params["request_id"] == "chat-1"
     assert done_params["text"] == "chat reply"
+
+
+@pytest.mark.parametrize("publish_before_stop", [True, False], ids=["streaming", "starting"])
+def test_bubble_stop_cancels_chat_turn_and_ignores_late_output(publish_before_stop):
+    ready = threading.Event()
+    release = threading.Event()
+    stream_id = 42
+
+    class HeldChatWorker(FakeWorker):
+        def call_with_events(self, method, params=None, *, timeout=30.0, on_event, on_started=None):
+            assert method == "brain.chat"
+            if publish_before_stop:
+                if on_started is not None:
+                    on_started(stream_id)
+                on_event("reply.preview", {"text": "partial answer"}, stream_id)
+            ready.set()
+            assert release.wait(5)
+            if not publish_before_stop and on_started is not None:
+                on_started(stream_id)
+            on_event("reply.chunk", {"text": "late answer"}, stream_id)
+            on_event("reply.done", {"text": "late final answer"}, stream_id)
+            return {"text": "late final answer"}
+
+    flow, _native, ui, brain, _audio = make_flow(brain=HeldChatWorker())
+    chat_thread = threading.Thread(
+        target=ui.emit,
+        args=("ui.chat.request", {"request_id": "chat-stop", "messages": [{"role": "user", "content": "hi"}]}),
+    )
+    chat_thread.start()
+    cancelled = {"request_id": "chat-stop", "cancelled": True}
+    try:
+        assert ready.wait(5)
+        ui.emit("ui.bubble.stop", {})
+        assert ui.last_call("ui.chat.done")["params"] == cancelled
+        if publish_before_stop:
+            assert brain.last_call("brain.cancel")["params"] == {"target": stream_id}
+    finally:
+        release.set()
+        chat_thread.join(timeout=5)
+
+    assert not chat_thread.is_alive()
+    assert [c["params"] for c in brain.calls_for("brain.cancel")] == [{"target": stream_id}]
+    assert [c["params"]["text"] for c in ui.calls_for("ui.chat.chunk")] == (
+        ["partial answer"] if publish_before_stop else []
+    )
+    assert [c["params"] for c in ui.calls_for("ui.chat.done")] == [cancelled]
+    assert not ui.calls_for("ui.chat.error")
+    assert flow._active_reply_stream_id is None
 
 
 @pytest.mark.parametrize(
