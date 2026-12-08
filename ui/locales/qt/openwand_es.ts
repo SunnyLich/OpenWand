@@ -6810,5 +6810,26 @@ OpenWand se cerrará para completar el restablecimiento. Ábrelo de nuevo para e
     <message><source>OpenWand will now close. The uninstaller will remove only the listed OpenWand-owned files after all OpenWand processes exit. If cleanup cannot finish, details will be saved here:
 {path}</source><translation>OpenWand se cerrará. El desinstalador eliminará únicamente los archivos de OpenWand indicados cuando terminen todos sus procesos. Si la limpieza no puede completarse, los detalles se guardarán aquí:
 {path}</translation></message>
+    <message><source>OpenWand screen guide</source><translation>Guía en pantalla de OpenWand</translation></message>
+    <message><source>Cancel screen guide</source><translation>Cancelar la guía en pantalla</translation></message>
+    <message><source>Looking for the next step…</source><translation>Buscando el siguiente paso…</translation></message>
+    <message><source>OpenWand couldn’t read this window.</source><translation>OpenWand no pudo leer esta ventana.</translation></message>
+    <message><source>Windows couldn’t read text in this window.</source><translation>Windows no pudo leer el texto de esta ventana.</translation></message>
+    <message><source>Privacy blocked sending this screen text.</source><translation>La privacidad impidió enviar el texto de esta pantalla.</translation></message>
+    <message><source>Couldn’t find the next step.</source><translation>No se encontró el siguiente paso.</translation></message>
+    <message><source>The next control is covered.</source><translation>El siguiente control está tapado.</translation></message>
+    <message><source>Click {label}</source><translation>Haz clic en {label}</translation></message>
+    <message><source>Previous</source><translation>Anterior</translation></message>
+    <message><source>Next</source><translation>Siguiente</translation></message>
+    <message><source>Start screen guide?</source><translation>¿Iniciar la guía en pantalla?</translation></message>
+    <message><source>OpenWand will guide you in {app}.</source><translation>OpenWand te guiará en {app}.</translation></message>
+    <message><source>To find each step, OpenWand takes screenshots of this window and reads its text on this computer. You do every click. OpenWand never clicks for you.</source><translation>Para encontrar cada paso, OpenWand toma capturas de esta ventana y lee su texto en este equipo. Tú haces cada clic. OpenWand nunca hace clic por ti.</translation></message>
+    <message><source>If OpenWand can't find a label itself, it may send this window's text to your AI model. Your privacy settings apply.</source><translation>Si OpenWand no encuentra una etiqueta por sí mismo, puede enviar el texto de esta ventana a tu modelo de IA. Se aplican tus ajustes de privacidad.</translation></message>
+    <message><source>Never show me this again</source><translation>No volver a mostrar</translation></message>
+    <message><source>Paused. Go back to {app} to continue.</source><translation>En pausa. Vuelve a {app} para continuar.</translation></message>
+    <message><source>the app</source><translation>la aplicación</translation></message>
+    <message><source>Warn me before a screen guide reads an app window</source><translation>Avisarme antes de que una guía en pantalla lea la ventana de una aplicación</translation></message>
+    <message><source>Screen guide warning</source><translation>Aviso de la guía en pantalla</translation></message>
+    <message><source>Before a screen guide starts, name the app it will read and explain that OpenWand takes screenshots of that window and may send its text to your AI model. Never show me this again in that warning turns this off.</source><translation>Antes de que empiece una guía en pantalla, indica qué aplicación leerá y explica que OpenWand toma capturas de esa ventana y puede enviar su texto a tu modelo de IA. Elegir No volver a mostrar en ese aviso desactiva esta opción.</translation></message>
   </context>
 </TS>

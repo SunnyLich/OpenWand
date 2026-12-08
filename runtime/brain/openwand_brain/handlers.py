@@ -44,6 +44,16 @@ _LIVE_FILE_APPROVALS: dict[str, dict[str, Any]] = {}
 _LIVE_FILE_APPROVALS_LOCK = threading.Lock()
 _PRIVACY_APPROVALS: dict[str, dict[str, Any]] = {}
 _PRIVACY_APPROVALS_LOCK = threading.Lock()
+_MODEL_TOOL_UI_REQUESTS: dict[str, dict[str, Any]] = {}
+_MODEL_TOOL_UI_REQUESTS_LOCK = threading.Lock()
+# A safety net for a lost answer. Cancelling the reply ends the wait sooner.
+_MODEL_TOOL_UI_WAIT_SECONDS = 900.0
+# Model answers per screen-guide session, keyed by the exact text that was
+# read, so an unchanged window is never sent again during that guide.
+_SCREEN_GUIDE_ANSWERS: dict[str, dict[str, dict[str, Any]]] = {}
+_SCREEN_GUIDE_ANSWERS_LOCK = threading.Lock()
+_SCREEN_GUIDE_SESSION_LIMIT = 8
+_SCREEN_GUIDE_ANSWER_LIMIT = 64
 _LIVE_FILE_TOOL_NAMES = {"list_files", "read_file", "create_file", "edit_file", "write_file"}
 _ADDON_MANAGER_LOCK = threading.Lock()
 _ADDON_BOOTSTRAP_STATE_LOCK = threading.Lock()
@@ -2110,6 +2120,33 @@ def _run_live_harness(
     return done_payload
 
 
+def _screen_guide_answer_key(
+    plan: Sequence[Any], visible: list[str], step: int, returning: bool, dialog: bool,
+) -> str:
+    import hashlib
+
+    text = json.dumps([plan, visible, step, returning, dialog], ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _screen_guide_answer(session: str, key: str) -> dict[str, Any] | None:
+    with _SCREEN_GUIDE_ANSWERS_LOCK:
+        answer = _SCREEN_GUIDE_ANSWERS.get(session, {}).get(key)
+        return dict(answer) if answer is not None else None
+
+
+def _remember_screen_guide_answer(session: str, key: str, answer: dict[str, Any]) -> None:
+    with _SCREEN_GUIDE_ANSWERS_LOCK:
+        answers = _SCREEN_GUIDE_ANSWERS.pop(session, {})
+        answers.pop(key, None)
+        answers[key] = dict(answer)
+        while len(answers) > _SCREEN_GUIDE_ANSWER_LIMIT:
+            answers.pop(next(iter(answers)))
+        _SCREEN_GUIDE_ANSWERS[session] = answers
+        while len(_SCREEN_GUIDE_ANSWERS) > _SCREEN_GUIDE_SESSION_LIMIT:
+            _SCREEN_GUIDE_ANSWERS.pop(next(iter(_SCREEN_GUIDE_ANSWERS)))
+
+
 @handler("brain.screen_guide.resolve", streaming=True)
 def brain_screen_guide_resolve(
     ctx: StreamContext,
@@ -2119,8 +2156,15 @@ def brain_screen_guide_resolve(
     session: str,
     returning: bool = False,
     dialog: bool = False,
+    previous: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Use local OCR labels first and send reviewed text only when they are ambiguous."""
+    """Match OCR labels locally; send window text to the model only as a fallback.
+
+    The fallback follows the same privacy gate as a prompt: the configured
+    privacy mode scrubs the text, and the review sheet opens when it finds
+    private items. An unchanged window reuses the earlier answer instead of
+    sending the same text again during one guide.
+    """
     from core.privacy_gateway import (
         PrivacyLeakDetected,
         PrivacyReviewCanceled,
@@ -2133,26 +2177,34 @@ def brain_screen_guide_resolve(
     if not plan or not 0 <= step < len(plan) or ctx.cancelled:
         return {}
     visible = [" ".join(str(row).split())[:120] for row in rows[:MAX_ROWS]]
-    local = local_target(plan, visible, step, returning=returning, dialog=dialog)
-    needs_model = bool(visible and not local and not _offline_brain())
+    seen = (
+        [" ".join(str(row).split())[:120] for row in previous[:MAX_ROWS]]
+        if isinstance(previous, list)
+        else None
+    )
+    local = local_target(plan, visible, step, returning=returning, dialog=dialog, previous=seen)
+    if local or not visible or _offline_brain() or ctx.cancelled:
+        return local
+    key = _screen_guide_answer_key(plan, visible, step, returning, dialog)
+    if (answer := _screen_guide_answer(session, key)) is not None:
+        return answer
     fields = {
         "Screen text": "\n".join(f"r{index}: {row}" for index, row in enumerate(visible)),
+        "Guide plan": json.dumps(plan, ensure_ascii=False),
     }
-    if needs_model:
-        fields["Guide plan"] = json.dumps(plan, ensure_ascii=False)
     try:
         _, scrubbed, _ = scrub_cloud_fields(
             fields,
             session_id=session,
-            review=_privacy_review_callback(ctx) if needs_model and review_enabled() else None,
+            review=_privacy_review_callback(ctx) if review_enabled() else None,
         )
-        if local or not needs_model or ctx.cancelled:
-            return local
+        if ctx.cancelled:
+            return {}
         _inspect_prompt_injection(ctx, {"Screen text": scrubbed["Screen text"]})
     except PrivacyReviewCanceled:
         return {"cancelled": True}
     except PrivacyLeakDetected:
-        return local or {"privacy_blocked": True}
+        return {"privacy_blocked": True}
     if ctx.cancelled:
         return {}
 
@@ -2178,7 +2230,9 @@ def brain_screen_guide_resolve(
             if ctx.cancelled:
                 return {}
             parts.append(chunk)
-    return model_target("".join(parts), row_count=len(visible), step=step)
+    answer = model_target("".join(parts), row_count=len(visible), step=step)
+    _remember_screen_guide_answer(session, key, answer)
+    return answer
 
 
 @handler("brain.query", streaming=True)
@@ -2641,11 +2695,7 @@ def _stream_query_reply(
             if file_context is not None
             else None
         )
-        llm_client.set_live_model_tool_ui_callback(
-            (lambda request: ctx.emit("model_tool.ui.request", request))
-            if ctx is not None
-            else None
-        )
+        llm_client.set_live_model_tool_ui_callback(_model_tool_ui_callback(ctx) if ctx is not None else None)
         if privacy_session is not None:
             from core.privacy_gateway import ai_detection_enabled, review_enabled
 
@@ -3303,11 +3353,7 @@ def _stream_chat_reply(
         if file_context is not None
         else None
     )
-    llm_client.set_live_model_tool_ui_callback(
-        (lambda request: ctx.emit("model_tool.ui.request", request))
-        if ctx is not None
-        else None
-    )
+    llm_client.set_live_model_tool_ui_callback(_model_tool_ui_callback(ctx) if ctx is not None else None)
     llm_client.set_live_background_task_event_callback(
         (lambda payload: ctx.emit("background_task.started", payload)) if ctx is not None else None
     )
@@ -3667,6 +3713,40 @@ def _live_file_approval_callback(ctx: StreamContext) -> Callable[[dict], dict[st
     return request_approval
 
 
+def _model_tool_ui_callback(ctx: StreamContext) -> Callable[[dict[str, Any]], dict[str, Any] | None]:
+    """Return a callback that forwards model-tool UI requests to the supervisor.
+
+    The screen guide waits for the user's answer, so the tool result can say
+    whether the guide is on screen. Other requests are fire-and-forget.
+    """
+    from core.screen_guide import CANCELLED, TOOL_NAME, UNAVAILABLE
+
+    def request_ui(request: dict[str, Any]) -> dict[str, Any] | None:
+        if request.get("action") != TOOL_NAME:
+            ctx.emit("model_tool.ui.request", request)
+            return None
+        request_id = uuid.uuid4().hex
+        event = threading.Event()
+        state: dict[str, Any] = {"event": event, "response": {}}
+        with _MODEL_TOOL_UI_REQUESTS_LOCK:
+            _MODEL_TOOL_UI_REQUESTS[request_id] = state
+        try:
+            ctx.emit("model_tool.ui.request", {**request, "request_id": request_id})
+            deadline = time.monotonic() + _MODEL_TOOL_UI_WAIT_SECONDS
+            while not event.wait(0.1):
+                if ctx.cancelled:
+                    return {"status": CANCELLED}
+                if time.monotonic() >= deadline:
+                    return {"status": UNAVAILABLE}
+            response = state.get("response")
+            return dict(response) if isinstance(response, dict) else {"status": UNAVAILABLE}
+        finally:
+            with _MODEL_TOOL_UI_REQUESTS_LOCK:
+                _MODEL_TOOL_UI_REQUESTS.pop(request_id, None)
+
+    return request_ui
+
+
 def _privacy_review_callback(ctx: StreamContext) -> Callable[[dict[str, Any]], str]:
     """Return a callback that blocks the model send until the user reviews it."""
     def request_review(request: dict[str, Any]) -> str:
@@ -3799,6 +3879,26 @@ def brain_live_file_approval_respond(
     if state["feedback"]:
         result["feedback"] = state["feedback"]
     return result
+
+
+@handler("brain.model_tool.ui.respond")
+def brain_model_tool_ui_respond(
+    request_id: str = "",
+    response: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Resolve one model-tool UI request that waits for the user's decision."""
+    cleaned = str(request_id or "").strip()
+    if not cleaned:
+        raise ValueError("request_id is required")
+    with _MODEL_TOOL_UI_REQUESTS_LOCK:
+        state = _MODEL_TOOL_UI_REQUESTS.get(cleaned)
+    if state is None:
+        return {"ok": False, "message": "the request is no longer pending"}
+    state["response"] = dict(response or {})
+    event = state.get("event")
+    if isinstance(event, threading.Event):
+        event.set()
+    return {"ok": True}
 
 
 @handler("brain.privacy.review.respond")

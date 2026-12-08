@@ -232,6 +232,21 @@
       "node_count": 44
     },
     {
+      "path": "tests/integration/brain/test_handler_screen_guide.py",
+      "kind": "pytest",
+      "scope": "integration",
+      "behaviour": "internal",
+      "execution": "github_safe",
+      "category": "GI",
+      "platforms": [
+        "windows",
+        "linux",
+        "macos"
+      ],
+      "schedule": "github-actions",
+      "node_count": 9
+    },
+    {
       "path": "tests/integration/brain/test_handler_transcribe.py",
       "kind": "pytest",
       "scope": "integration",
@@ -439,7 +454,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 250
+      "node_count": 269
     },
     {
       "path": "tests/runtime/test_flows_live_voice.py",
@@ -2758,6 +2773,21 @@
       ],
       "schedule": "github-actions",
       "node_count": 3
+    },
+    {
+      "path": "tests/test_screen_guide.py",
+      "kind": "pytest",
+      "scope": "component",
+      "behaviour": "internal",
+      "execution": "github_safe",
+      "category": "GI",
+      "platforms": [
+        "windows",
+        "linux",
+        "macos"
+      ],
+      "schedule": "github-actions",
+      "node_count": 49
     },
     {
       "path": "tests/test_screenshot_capability.py",

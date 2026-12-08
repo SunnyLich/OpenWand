@@ -20,7 +20,10 @@ from typing import Any, Protocol
 from core.actions.progress import ActionProgress, ActionProgressStage, ActionProgressUpdate
 from core.actions.telemetry import ActionTrace
 from core.attachment_source import DOCUMENT_SUFFIXES
+from core.screen_guide import CANCELLED as SCREEN_GUIDE_CANCELLED
+from core.screen_guide import STARTED as SCREEN_GUIDE_STARTED
 from core.screen_guide import TOOL_NAME as SCREEN_GUIDE_TOOL
+from core.screen_guide import UNAVAILABLE as SCREEN_GUIDE_UNAVAILABLE
 from core.system.env_utils import mcp_server_id_from_tool, mcp_server_override_key
 from runtime.supervisor import flow_context, flow_estimates, flow_utils, tool_inventory, tool_modes
 from runtime.supervisor.runtime_log import RuntimeEventLog, normalize_severity
@@ -201,6 +204,10 @@ class WorkerLike(Protocol):
     ) -> Any:
         """Call with events."""
         ...
+
+
+def _is_screen_guide_request(payload: Any) -> bool:
+    return isinstance(payload, dict) and payload.get("action") == SCREEN_GUIDE_TOOL
 
 
 @dataclass
@@ -5593,6 +5600,13 @@ class FlowController:
         def on_event(event: str, payload: Any, _req_id: Any = None) -> None:
             """Handle event events."""
             nonlocal done_seen, done_payload, preview_seen
+            if event == "model_tool.ui.request" and _is_screen_guide_request(payload):
+                # Always answer: the model's tool call waits for this decision.
+                self._handle_model_tool_ui_request(
+                    payload, guide_turn=guide_turn, guide_hwnd=guide_hwnd,
+                    still_current=lambda: not cancelled(),
+                )
+                return
             if cancelled():
                 return
             if event in {"reply.chunk", "reply.preview"}:
@@ -5644,7 +5658,7 @@ class FlowController:
                     timeout=30.0,
                 )
             elif event == "model_tool.ui.request":
-                self._handle_model_tool_ui_request(payload, guide_turn=guide_turn, guide_hwnd=guide_hwnd)
+                self._handle_model_tool_ui_request(payload)
             elif event == "live_file.approval.request":
                 self._handle_live_file_approval_request(payload)
             elif event == "privacy.review.request":
@@ -6104,7 +6118,13 @@ class FlowController:
     def _begin_screen_guide_turn(
         self, caller: dict[str, Any], hwnd: int | None = None,
     ) -> tuple[int, int]:
-        """Remember the external app while the model plans the walkthrough."""
+        """Remember the app a walkthrough may run in while the model plans it.
+
+        A hotkey prompt passes the window captured at hotkey time and the guide
+        may run only there. Chat passes ``None``: the app directly behind
+        OpenWand is used, never an always-on-top, tool or hidden window. Without
+        a clearly intended app the tool is not offered.
+        """
         import config
 
         if sys.platform != "win32":
@@ -6115,14 +6135,14 @@ class FlowController:
         if (
             str(getattr(config, "CHAT_EXECUTION_MODE", "openwand")).lower() != "openwand"
             or tool_modes.tool_overrides(caller).get(SCREEN_GUIDE_TOOL) == "off"
+            or hwnd == 0
         ):
             return turn, 0
-        if hwnd is None:
-            active = self._safe_call(self.native, "native.context.active_app", timeout=2.0) or {}
-            hwnd = int(active.get("window_id") or 0)
-        if hwnd:
-            self._fire(self.ui, "ui.screen_guide.prepare")
-        return turn, hwnd
+        target = self._safe_call(
+            self.native, "native.screen_guide.target", {"window_id": int(hwnd or 0)}, timeout=2.0,
+        )
+        found = int(target.get("window_id") or 0) if isinstance(target, dict) else 0
+        return turn, found
 
     def _on_screen_guide_scan(self, data: dict[str, Any], _req_id: Any = None) -> None:
         self._schedule(self._resolve_screen_guide, data)
@@ -6147,10 +6167,12 @@ class FlowController:
             if event == "privacy.review.request":
                 self._handle_privacy_review_request(payload, guide_token=token)
 
+        params = {key: data[key] for key in ("steps", "rows", "step", "session", "returning", "dialog")}
+        if isinstance(data.get("previous"), list):
+            params["previous"] = data["previous"]
         try:
             result = self._brain_call_with_events(
-                "brain.screen_guide.resolve",
-                {key: data[key] for key in ("steps", "rows", "step", "session", "returning", "dialog")},
+                "brain.screen_guide.resolve", params,
                 timeout=620.0, on_event=on_event, on_started=started,
             )
         except Exception:
@@ -6160,16 +6182,70 @@ class FlowController:
             "token": token, "result": result if isinstance(result, dict) else {},
         })
 
+    def _start_screen_guide(
+        self,
+        request: dict[str, Any],
+        *,
+        guide_turn: int,
+        guide_hwnd: int,
+        still_current: Callable[[], bool],
+    ) -> str:
+        """Show the warning when it is on, start the guide, and report what happened."""
+        import config
+
+        def current() -> bool:
+            with self._lock:
+                same_turn = bool(guide_hwnd) and guide_turn == self._screen_guide_turn
+            return same_turn and still_current()
+
+        if not current():
+            return SCREEN_GUIDE_UNAVAILABLE if not guide_hwnd else SCREEN_GUIDE_CANCELLED
+        warn = bool(getattr(config, "SCREEN_GUIDE_WARNING", True))
+        result = self._safe_call(
+            self.ui,
+            "ui.screen_guide.start",
+            {"hwnd": guide_hwnd, "steps": request.get("steps"), "warn": warn},
+            timeout=600.0,
+        )
+        result = result if isinstance(result, dict) else {}
+        if result.get("never_again"):
+            # "Never show me this again" continues now and turns the warning off.
+            config.set_screen_guide_warning(False)
+        status = str(result.get("status") or "")
+        if status not in {SCREEN_GUIDE_STARTED, SCREEN_GUIDE_CANCELLED}:
+            status = SCREEN_GUIDE_UNAVAILABLE
+        if status == SCREEN_GUIDE_STARTED and not current():
+            # The reply was stopped or replaced while the warning was open.
+            self._fire(self.ui, "ui.screen_guide.stop")
+            status = SCREEN_GUIDE_CANCELLED
+        return status
+
     def _handle_model_tool_ui_request(
-        self, payload: Any, *, guide_turn: int = 0, guide_hwnd: int = 0,
+        self,
+        payload: Any,
+        *,
+        guide_turn: int = 0,
+        guide_hwnd: int = 0,
+        still_current: Callable[[], bool] | None = None,
     ) -> None:
         """Apply a bounded UI request emitted by a successfully executed model tool."""
         request = payload if isinstance(payload, dict) else {}
         if request.get("action") == SCREEN_GUIDE_TOOL:
-            with self._lock:
-                if not guide_hwnd or guide_turn != self._screen_guide_turn:
-                    return
-            self._fire(self.ui, "ui.screen_guide.start", {"hwnd": guide_hwnd, "steps": request.get("steps")})
+            # The brain's tool call waits for this answer, so always send one.
+            status = SCREEN_GUIDE_UNAVAILABLE
+            try:
+                status = self._start_screen_guide(
+                    request, guide_turn=guide_turn, guide_hwnd=guide_hwnd,
+                    still_current=still_current or (lambda: True),
+                )
+            except Exception:
+                log.exception("Screen guide could not start")
+            finally:
+                request_id = str(request.get("request_id") or "")
+                if request_id:
+                    self._fire(self.brain, "brain.model_tool.ui.respond", {
+                        "request_id": request_id, "response": {"status": status},
+                    })
             return
         if str(request.get("action") or "") != "show_virtual_workspace":
             return
@@ -6821,6 +6897,13 @@ class FlowController:
         def on_event(event: str, payload: Any, _req_id: Any = None) -> None:
             """Handle event events."""
             nonlocal done_seen, first_chunk_seen, reply_parser_finished, preview_seen
+            if event == "model_tool.ui.request" and _is_screen_guide_request(payload):
+                # Always answer: the model's tool call waits for this decision.
+                self._handle_model_tool_ui_request(
+                    payload, guide_turn=guide_turn, guide_hwnd=guide_hwnd,
+                    still_current=lambda: self._is_current(gen) and not self._reply_bubble_cancelled(gen),
+                )
+                return
             if not self._is_current(gen) or self._reply_bubble_cancelled(gen):
                 return
             if event in {"reply.chunk", "reply.preview"}:
@@ -6912,7 +6995,7 @@ class FlowController:
                         timeout=30.0,
                     )
             elif event == "model_tool.ui.request":
-                self._handle_model_tool_ui_request(payload, guide_turn=guide_turn, guide_hwnd=guide_hwnd)
+                self._handle_model_tool_ui_request(payload)
             elif event == "live_file.approval.request":
                 self._handle_live_file_approval_request(payload)
             elif event == "privacy.review.request":

@@ -10,6 +10,27 @@ MAX_STEPS = 8
 MAX_LABELS = 5
 MAX_ROWS = 240
 
+# What the guide's start request can report back to the model. The tool result
+# repeats the user's decision, so the reply never claims a guide that is not on
+# screen.
+STARTED = "started"
+CANCELLED = "cancelled"
+UNAVAILABLE = "unavailable"
+_OUTCOME_MESSAGES = {
+    STARTED: (
+        "The screen guide is now on screen. OpenWand highlights each control as it becomes visible "
+        "and the user does every click. Do not say any step is already done."
+    ),
+    CANCELLED: (
+        "The user cancelled the screen guide, so nothing is on screen. "
+        "Do not say a guide started. Offer written steps instead."
+    ),
+    UNAVAILABLE: (
+        "The screen guide could not start because the app window is no longer available or in front. "
+        "Nothing is on screen. Do not say a guide started. Offer written steps instead."
+    ),
+}
+
 
 class GuideStep(TypedDict):
     instruction: str
@@ -45,14 +66,32 @@ def label_key(text: str) -> str:
 
 
 def local_target(
-    steps: list[GuideStep], rows: list[str], step: int, *, returning: bool, dialog: bool,
+    steps: list[GuideStep],
+    rows: list[str],
+    step: int,
+    *,
+    returning: bool,
+    dialog: bool,
+    previous: list[str] | None = None,
 ) -> dict[str, int | bool]:
-    """Choose a unique, whole label. Let the model disambiguate duplicate labels."""
+    """Choose a unique, whole label. Let the model disambiguate duplicate labels.
+
+    ``previous`` holds the labels read before the user's last click or key. A
+    click can activate a control outside its text, such as a button's edge or
+    icon. When the next step's label has newly appeared since then, that click
+    did its job, so the guide moves on instead of highlighting the same step.
+    """
     positions: dict[str, list[int]] = {}
     for index, row in enumerate(rows):
         positions.setdefault(label_key(row), []).append(index)
     if returning and dialog and len(matches := positions.get("cancel", [])) == 1:
         return {"row": matches[0], "step": step, "advance": False}
+    if previous is not None and not returning and step + 1 < len(steps):
+        seen = {label_key(row) for row in previous}
+        for label in steps[step + 1]["labels"]:
+            key = label_key(label)
+            if key not in seen and len(matches := positions.get(key, [])) == 1:
+                return {"row": matches[0], "step": step + 1, "advance": True}
     first = -1 if returning else step - 1
     for candidate in range(step, first, -1):
         for label in steps[candidate]["labels"]:
@@ -83,8 +122,18 @@ def execute_tool(args: dict) -> str:
     steps = read_plan(args.get("steps"))
     if not steps:
         return json.dumps({"status": "invalid_plan", "message": "Provide short steps with likely UI labels."})
+    # The tool loop replaces this provisional status with the user's decision
+    # (see tool_outcome); it never reaches the model as "requested".
     return json.dumps({
         "status": "requested",
-        "message": "OpenWand will look for each control as it becomes visible. The user performs the clicks.",
+        "message": "Waiting for the user to start the screen guide.",
         "_openwand_ui_request": {"action": TOOL_NAME, "steps": steps},
     }, ensure_ascii=False)
+
+
+def tool_outcome(response: object) -> dict[str, str]:
+    """Turn the UI's answer into the result the model reads."""
+    status = response.get("status") if isinstance(response, dict) else None
+    if status not in _OUTCOME_MESSAGES:
+        status = UNAVAILABLE
+    return {"status": status, "message": _OUTCOME_MESSAGES[status]}

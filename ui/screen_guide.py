@@ -1,17 +1,28 @@
-"""A click-through spotlight and a small control dock for Windows guidance."""
+"""A click-through spotlight, a small control dock, and the start warning for Windows guidance."""
 from __future__ import annotations
 
 import logging
+import time
 import uuid
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QObject, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from core.platform.windows_screen_guide import Label, Rect, Surface, WindowsOcr, WindowTarget, grab
+from core.platform.windows_screen_guide import (
+    Label,
+    PrimaryClicks,
+    Rect,
+    Surface,
+    WindowsOcr,
+    WindowTarget,
+    grab,
+    native_window_rect,
+)
 from core.screen_guide import GuideStep, label_key, read_plan
 from core.system.paths import ASSETS_DIR
 from ui.i18n import t
@@ -23,7 +34,14 @@ _FLOATING = (
     Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
     | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus
 )
-_WAITING = "Looking for the next step…"
+# Close the OCR process when no guide has run for this long.
+_OCR_IDLE_MS = 120_000
+_VK_TAB, _VK_RETURN, _VK_MENU = 0x09, 0x0D, 0x12
+
+# The start warning's choices.
+CANCEL = "cancel"
+CONTINUE = "continue"
+NEVER = "never"
 
 
 def _inside(box: Rect | None, point: tuple[int, int]) -> bool:
@@ -37,6 +55,126 @@ def _logical_rect(box: Rect) -> QRectF:
         "endpoint_x": (left + right) / 2, "endpoint_y": (top + bottom) / 2,
     })
     return QRectF(coords["left"], coords["top"], coords["width"], coords["height"])
+
+
+def click_area(label: Rect, control: Rect | None) -> Rect:
+    """Where a click counts for a label: its control, or generous room around the text.
+
+    A button extends past its text and may carry an icon, so the area covers
+    typical padding. Clicks farther out are still caught by the next scan's
+    look-ahead when the control did react.
+    """
+    if control is not None:
+        return control
+    height = max(1, label[3] - label[1])
+    pad_x = max(12, height)
+    pad_y = max(7, round(height * 0.6))
+    return (label[0] - pad_x, label[1] - pad_y, label[2] + pad_x, label[3] + pad_y)
+
+
+class ScreenGuideWarning(QDialog):
+    """Ask before OpenWand reads an app window for a guide."""
+
+    def __init__(self, app_name: str, on_continue: Callable[[], None] | None = None) -> None:
+        super().__init__(None)
+        self.choice = CANCEL
+        self._on_continue = on_continue
+        self.setObjectName("screenGuideWarning")
+        self.setWindowTitle(t("Start screen guide?"))
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+        self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
+        self.setModal(True)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 16, 18, 14)
+        layout.setSpacing(10)
+        heading = QLabel(t("OpenWand will guide you in {app}.").format(app=app_name))
+        heading.setObjectName("screenGuideWarningApp")
+        heading.setTextFormat(Qt.TextFormat.PlainText)
+        heading.setWordWrap(True)
+        font = heading.font()
+        font.setBold(True)
+        heading.setFont(font)
+        layout.addWidget(heading)
+        for text in (
+            t(
+                "To find each step, OpenWand takes screenshots of this window and reads its text "
+                "on this computer. You do every click. OpenWand never clicks for you."
+            ),
+            t(
+                "If OpenWand can't find a label itself, it may send this window's text to your AI model. "
+                "Your privacy settings apply."
+            ),
+        ):
+            label = QLabel(text)
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            label.setWordWrap(True)
+            layout.addWidget(label)
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        self.cancel_button = QPushButton(t("Cancel"))
+        self.continue_button = QPushButton(t("Continue"))
+        self.never_button = QPushButton(t("Never show me this again"))
+        for button, choice in (
+            (self.cancel_button, CANCEL),
+            (self.continue_button, CONTINUE),
+            (self.never_button, NEVER),
+        ):
+            button.setAccessibleName(button.text())
+            button.setAutoDefault(False)
+            button.clicked.connect(lambda _checked=False, value=choice: self.choose(value))
+            buttons.addWidget(button)
+        self.continue_button.setDefault(True)
+        layout.addLayout(buttons)
+        self.setMinimumWidth(420)
+        self.setMaximumWidth(560)
+
+    def choose(self, choice: str) -> None:
+        self.choice = choice
+        if choice == CANCEL:
+            self.reject()
+            return
+        if self._on_continue is not None:
+            # Hand the foreground back to the app while this dialog still owns it.
+            try:
+                self._on_continue()
+            except Exception:
+                log.debug("Screen guide could not bring the app back to the front", exc_info=True)
+        self.accept()
+
+    def reject(self) -> None:
+        if self.choice not in {CONTINUE, NEVER}:
+            self.choice = CANCEL
+        super().reject()
+
+    def place_over(self, box: Rect | None) -> None:
+        self.adjustSize()
+        screen = None
+        center = None
+        if box is not None:
+            center = _logical_rect(box).center().toPoint()
+            screen = QGuiApplication.screenAt(center)
+        screen = screen or QGuiApplication.primaryScreen()
+        if screen is None:
+            return
+        area = screen.availableGeometry()
+        if center is None or not area.contains(center):
+            center = area.center()
+        x = min(max(area.left(), center.x() - self.width() // 2), area.right() - self.width())
+        y = min(max(area.top(), center.y() - self.height() // 2), area.bottom() - self.height())
+        self.move(x, y)
+
+
+def ask_to_start(app_name: str, box: Rect | None, on_continue: Callable[[], None] | None) -> str:
+    """Show the start warning and return CANCEL, CONTINUE or NEVER."""
+    dialog = ScreenGuideWarning(app_name, on_continue)
+    dialog.place_over(box)
+    dialog.show()
+    dialog.raise_()
+    dialog.activateWindow()
+    dialog.exec()
+    choice = dialog.choice
+    dialog.deleteLater()
+    return choice
 
 
 class _Spotlight(QWidget):
@@ -87,16 +225,20 @@ class ScreenGuide(QObject):
         super().__init__()
         self.emit = emit
         self.ocr = WindowsOcr()
+        self.clicks = PrimaryClicks()
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="Screen guide OCR")
         self.timer = QTimer(self, interval=16)
         self.timer.timeout.connect(self._tick)
         self.capture_timer = QTimer(self, singleShot=True)
         self.capture_timer.timeout.connect(self._capture)
+        self.idle_timer = QTimer(self, singleShot=True, interval=_OCR_IDLE_MS)
+        self.idle_timer.timeout.connect(self._release_ocr)
         self.shade = _Spotlight()
         self.dock = QFrame(None, _FLOATING)
         self.dock.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.dock.setObjectName("screenGuide")
         self.dock.setWindowTitle(t("OpenWand screen guide"))
+        self.dock.setAccessibleName(t("OpenWand screen guide"))
         self.dock.setStyleSheet("""
             QFrame#screenGuide { background: #171b2e; border: 1px solid #606e9d; border-radius: 10px; }
             QLabel { color: #f7f8ff; }
@@ -123,7 +265,7 @@ class ScreenGuide(QObject):
         cancel = QPushButton("×")
         cancel.setAccessibleName(t("Cancel screen guide"))
         cancel.setToolTip(t("Cancel screen guide"))
-        cancel.clicked.connect(self.stop)
+        cancel.clicked.connect(lambda _checked=False: self.stop())
         controls.addWidget(cancel)
         for button in (self.previous, self.next, cancel):
             button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -138,42 +280,79 @@ class ScreenGuide(QObject):
         self.returning = False
         self.advance_step = False
         self.box: Rect | None = None
+        self.hit: Rect | None = None
         self.surface: Surface | None = None
         self.rows: list[Label] = []
+        # Labels read before the user's last click or key, for the look-ahead.
+        self.seen: list[str] | None = None
+        self.look_ahead = False
+        self.allow_next_step = False
         self.session = ""
         self.token = ""
         self.request_id: Any = None
         self.pending = None
         self.down = False
+        self.down_since = 0.0
         self.other_down = False
         self.pressed_box: Rect | None = None
         self.pressed_dock = False
         self.reviewing = False
+        self.paused = False
+        self.app_name = ""
+        self.restore_prompt: Callable[[], None] | None = None
         self._prewarm = None
 
     def prepare(self) -> None:
+        """Start the OCR engine while the user reads the warning."""
+        self.idle_timer.stop()
         if self._prewarm is None or self._prewarm.done():
             self._prewarm = self.executor.submit(self.ocr.prewarm)
 
-    def start(self, hwnd: int, plan: object, hide_prompt) -> bool:
-        steps = read_plan(plan)
-        if not steps:
-            return False
+    def release_later(self) -> None:
+        """Close the OCR engine soon unless a guide starts first."""
+        if self.target is None:
+            self.idle_timer.start()
+
+    def _release_ocr(self) -> None:
+        if self.target is None:
+            self.executor.submit(self.ocr.close)
+
+    @staticmethod
+    def target_for(hwnd: int) -> WindowTarget | None:
+        """Return the app to guide if it is still in front, or OpenWand is."""
         try:
             target = WindowTarget(hwnd)
-        except ValueError:
+        except (ValueError, OSError):
+            return None
+        if target.surface() is None and not target.own_foreground():
+            return None
+        return target
+
+    def start(self, target: WindowTarget, plan: object, hide_prompt: Callable[[], Callable[[], None] | None]) -> bool:
+        steps = read_plan(plan)
+        if not steps or not target.alive():
             return False
         if target.surface() is None and not target.own_foreground():
             return False
-        self.stop()
+        earlier, self.restore_prompt = self.restore_prompt, None
+        self.stop(restore=False)
         target.restore()
-        hide_prompt()
+        hidden = hide_prompt()
+        # A guide that replaces another keeps the first one's way back to Chat.
+        self.restore_prompt = earlier or hidden
+        self.idle_timer.stop()
         self.target = target
+        self.app_name = target.name
         self.steps = steps
         self.step = 0
         self.returning = False
+        self.paused = False
+        self.seen = None
         self.session = f"screen-guide:{uuid.uuid4().hex}"
+        if not self.clicks.start():
+            log.info("Screen guide mouse hook unavailable; polling the mouse instead")
         self.down, _ = target.mouse()
+        self.down_since = time.monotonic()
         self.timer.start()
         self._scan()
         return True
@@ -186,6 +365,7 @@ class ScreenGuide(QObject):
         self.token = ""
         self.rows = []
         self.box = None
+        self.hit = None
         if self.pending is not None:
             _, future = self.pending
             future.cancel()
@@ -193,8 +373,10 @@ class ScreenGuide(QObject):
         self.shade.hide()
         self.next.setEnabled(False)
 
-    def stop(self) -> None:
+    def stop(self, restore: bool = True) -> None:
+        running = self.target is not None
         self.timer.stop()
+        self.clicks.stop()
         self._discard_capture()
         self.target = None
         self.surface = None
@@ -202,22 +384,35 @@ class ScreenGuide(QObject):
         self.pressed_dock = False
         self.other_down = False
         self.reviewing = False
+        self.paused = False
+        self.seen = None
         self.dock.hide()
+        if running:
+            self.idle_timer.start()
+        back, self.restore_prompt = self.restore_prompt, None
+        if restore and back is not None:
+            try:
+                back()
+            except Exception:
+                log.warning("Could not show OpenWand again after the screen guide", exc_info=True)
 
     def close(self) -> None:
-        self.stop()
+        self.stop(restore=False)
+        self.idle_timer.stop()
         self.executor.submit(self.ocr.close)
         self.executor.shutdown(wait=False)
 
     def _show_status(self, status: str, box: QRectF | None = None) -> None:
-        if self.surface is None:
+        reference = self.surface.box if self.surface is not None else self.target.box() if self.target else None
+        if reference is None:
             return
-        anchor = box if box is not None else _logical_rect(self.surface.box)
+        anchor = box if box is not None else _logical_rect(reference)
         screen = QGuiApplication.screenAt(anchor.center().toPoint()) or QGuiApplication.primaryScreen()
         if screen is None:
             return
-        self.status.setText(t(status))
+        self.status.setText(status)
         self.status.setVisible(bool(status))
+        self.status.setAccessibleName(status)
         self.previous.setEnabled(self.step > 0)
         self.dock.adjustSize()
         area = screen.availableGeometry()
@@ -229,11 +424,22 @@ class ScreenGuide(QObject):
         self.dock.show()
         self.dock.raise_()
 
-    def _scan(self) -> None:
+    def _scan(self, *, after_input: bool = False) -> None:
         self._discard_capture()
-        self.surface = self.target.surface()
+        surface = self.target.surface()
+        if surface is not None:
+            self.surface = surface
+        self.look_ahead = after_input and self.seen is not None and not self.returning
         self.capture_timer.start(75)
-        self._show_status(_WAITING)
+        self._show_status(t("Looking for the next step…"))
+
+    def _pause(self) -> None:
+        """Wait while another app is in front instead of ending the guide."""
+        if self.paused:
+            return
+        self.paused = True
+        self._discard_capture()
+        self._show_status(t("Paused. Go back to {app} to continue.").format(app=self.app_name or t("the app")))
 
     def _capture(self) -> None:
         target = self.target
@@ -241,7 +447,7 @@ class ScreenGuide(QObject):
             return
         surface = target.surface()
         if surface is None:
-            self.stop()
+            self._pause()
             return
         self.surface = surface
         # The compositor needs a frame without the dock before reading pixels.
@@ -252,26 +458,27 @@ class ScreenGuide(QObject):
         if target is not self.target or self.surface != surface or self.capture_timer.isActive():
             return
         if target.surface() != surface:
-            self._scan()
+            self._scan(after_input=self.look_ahead)
             return
         try:
             frame = grab(surface)
         except Exception:
             log.warning("Screen guide could not capture the foreground window")
-            self._show_status("OpenWand couldn’t read this window.")
+            self._show_status(t("OpenWand couldn’t read this window."))
             return
         if target.surface() != surface:
-            self._scan()
+            self._scan(after_input=self.look_ahead)
             return
         self.token = uuid.uuid4().hex
         # Match the planner's labels when the app uses English on a localized desktop.
         english = all(
             char.isascii()
-            for label in self.steps[self.step]["labels"]
+            for step in self.steps[self.step:self.step + 2]
+            for label in step["labels"]
             for char in label if char.isalpha()
         )
         self.pending = (self.token, self.executor.submit(self.ocr.recognize, frame, english=english))
-        self._show_status(_WAITING)
+        self._show_status(t("Looking for the next step…"))
 
     def _poll_ocr(self) -> None:
         if self.pending is None:
@@ -286,13 +493,19 @@ class ScreenGuide(QObject):
             self.rows = future.result()
         except Exception:
             log.warning("Windows OCR failed in the screen guide", exc_info=True)
-            self._show_status("Windows couldn’t read text in this window.")
+            self._show_status(t("Windows couldn’t read text in this window."))
             return
-        self.emit("ui.screen_guide.scan", {
+        texts = [row.text for row in self.rows]
+        scan = {
             "token": token, "session": self.session, "steps": self.steps,
-            "rows": [row.text for row in self.rows], "step": self.step,
+            "rows": texts, "step": self.step,
             "returning": self.returning, "dialog": self.surface.dialog,
-        })
+        }
+        self.allow_next_step = self.look_ahead
+        if self.look_ahead:
+            scan["previous"] = list(self.seen or [])
+        self.seen = texts
+        self.emit("ui.screen_guide.scan", scan)
 
     def track_request(self, token: str, request_id: Any) -> bool:
         if self.target is None or not token or token != self.token:
@@ -317,10 +530,11 @@ class ScreenGuide(QObject):
             self.stop()
             return False
         self.down, _ = self.target.mouse()
+        self.clicks.drain()
         if current != self.surface:
             self._scan()
             return False
-        self._show_status(_WAITING)
+        self._show_status(t("Looking for the next step…"))
         return True
 
     def result(self, token: str, result: dict) -> None:
@@ -333,19 +547,25 @@ class ScreenGuide(QObject):
             self.stop()
             return
         if result.get("privacy_blocked"):
-            self._show_status("Privacy blocked sending this screen text.")
+            self._show_status(t("Privacy blocked sending this screen text."))
             return
         index = result.get("row")
         step = result.get("step")
-        if type(index) is not int or not 0 <= index < len(self.rows) or type(step) is not int or not 0 <= step <= self.step:
-            self._show_status("Couldn’t find the next step.")
+        last = min(self.step + 1, len(self.steps) - 1) if self.allow_next_step else self.step
+        if type(index) is not int or not 0 <= index < len(self.rows) or type(step) is not int or not 0 <= step <= last:
+            self._show_status(t("Couldn’t find the next step."))
             return
         row = self.rows[index]
         self.rows = []
-        left, top, right, bottom = row.box
-        if not self.target.accepts_point(self.surface, (left + right) // 2, (top + bottom) // 2):
-            self._show_status("The next control is covered.")
+        surface = self.surface
+        if surface is None:
             return
+        left, top, right, bottom = row.box
+        if not self.target.accepts_point(surface, (left + right) // 2, (top + bottom) // 2):
+            self._show_status(t("The next control is covered."))
+            return
+        if step > self.step:
+            self.returning = False
         self.step = step
         self.advance_step = result.get("advance") is True
         instruction = t("Click {label}").format(label=row.text)
@@ -353,11 +573,14 @@ class ScreenGuide(QObject):
             expected = {label_key(label) for label in self.steps[self.step]["labels"]}
             if label_key(row.text) in expected:
                 instruction = self.steps[self.step]["instruction"]
-        self.box = (left - 5, top - 4, right + 5, bottom + 4)
+        control = self.target.control_box(surface, row.box)
+        self.box = control or (left - 5, top - 4, right + 5, bottom + 4)
+        self.hit = click_area(row.box, control)
         box = _logical_rect(self.box)
         screen = QGuiApplication.screenAt(box.center().toPoint())
         if screen is None:
             self.box = None
+            self.hit = None
             return
         self.shade.display(box, instruction, screen)
         self._show_status("", box)
@@ -380,31 +603,62 @@ class ScreenGuide(QObject):
             self.returning = True
             self._scan()
 
+    def _on_dock(self, point: tuple[int, int]) -> bool:
+        return self.dock.isVisible() and _inside(native_window_rect(int(self.dock.winId())), point)
+
+    def _mouse_events(self, target: WindowTarget) -> list[tuple[bool, tuple[int, int]]]:
+        if self.clicks.running:
+            events = self.clicks.drain()
+            if not events and self.down and time.monotonic() - self.down_since > 2.0 and not target.mouse()[0]:
+                # A release the hook never reported; don't wait on it forever.
+                self.down = False
+            return events
+        down, point = target.mouse()
+        return [(down, point)] if down != self.down else []
+
     def _tick(self) -> None:
         target = self.target
         if target is None or self.reviewing:
             return
-        down, point = target.mouse()
-        if down and not self.down:
-            self.pressed_dock = self.dock.isVisible() and self.dock.geometry().contains(QCursor.pos())
-            self.pressed_box = self.box if not self.pressed_dock and _inside(self.box, point) else None
-        clicked = self.down and not down and not self.pressed_dock
-        self.down = down
-        if clicked and _inside(self.pressed_box, point) and self.pressed_box == self.box:
+        clicked = False
+        for down, point in self._mouse_events(target):
+            if down:
+                if self.down:
+                    continue
+                self.down = True
+                self.down_since = time.monotonic()
+                self.pressed_dock = self._on_dock(point)
+                self.pressed_box = self.box if not self.pressed_dock and _inside(self.hit, point) else None
+                continue
+            if not self.down:
+                continue
+            self.down = False
+            if self.pressed_dock:
+                self.pressed_dock = False
+                continue
+            if self.pressed_box is not None and self.pressed_box == self.box and _inside(self.hit, point):
+                self.pressed_box = None
+                self._advance()
+                return
             self.pressed_box = None
-            self._advance()
-            return
-        if down:
+            clicked = True
+        if self.down:
             return
         surface = target.surface()
         if surface is None:
-            if not self.capture_timer.isActive():
+            if not target.alive():
                 self.stop()
+            elif not self.capture_timer.isActive():
+                self._pause()
             return
-        keys = any(target.key_down(code) for code in (0x02, 0x09, 0x0D, 0x12, 0x1B))
+        if self.paused:
+            self.paused = False
+            self._scan()
+            return
+        keys = target.secondary_down() or any(target.key_down(code) for code in (_VK_TAB, _VK_RETURN, _VK_MENU, 0x1B))
         key_released = self.other_down and not keys
         self.other_down = keys
         if clicked or key_released or surface != self.surface:
-            self._scan()
+            self._scan(after_input=True)
             return
         self._poll_ocr()

@@ -1,0 +1,279 @@
+"""Screen guide plan parsing, label matching, truthful tool results, and its setting."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+
+import pytest
+
+import config
+from core import screen_guide
+from core.screen_guide import label_key, local_target, model_target, read_plan
+
+PLAN = [
+    {"instruction": "Open the File menu", "labels": ["File"]},
+    {"instruction": "Choose Export", "labels": ["Export", "Export as"]},
+    {"instruction": "Save the PDF", "labels": ["Save"]},
+]
+
+
+def test_read_plan_normalizes_whitespace_and_keeps_valid_steps():
+    steps = read_plan([
+        {"instruction": "  Open   the File menu ", "labels": [" File ", 3, "Fi  le"]},
+    ])
+    assert steps == [{"instruction": "Open the File menu", "labels": ["File", "Fi le"]}]
+
+
+@pytest.mark.parametrize("plan", [
+    None,
+    [],
+    "File",
+    [{"instruction": "Click", "labels": ["File"]}] * (screen_guide.MAX_STEPS + 1),
+    [{"instruction": "", "labels": ["File"]}],
+    [{"instruction": "x" * 121, "labels": ["File"]}],
+    [{"instruction": "Click", "labels": []}],
+    [{"instruction": "Click", "labels": ["a", "b", "c", "d", "e", "f"]}],
+    [{"instruction": "Click", "labels": ["x" * 61]}],
+    [{"instruction": "Click", "labels": ["..."]}],
+    [{"instruction": "Click"}],
+    ["not a step"],
+])
+def test_read_plan_rejects_the_whole_plan_when_any_step_is_invalid(plan):
+    assert read_plan(plan) == []
+
+
+def test_label_key_ignores_case_accelerators_trailing_marks_and_ocr_slips():
+    assert label_key("&Save As…") == "save as"
+    assert label_key("  Export  › ") == "export"
+    assert label_key("ＦＩＬＥ") == "file"
+    assert label_key("Flle") == "file"
+    assert label_key("Fi1e") == "file"
+    assert label_key("Edlt") == "edit"
+    assert label_key("Options:") == "options"
+
+
+def test_local_target_picks_a_unique_whole_label_for_the_current_step():
+    rows = ["Home", "File", "Insert"]
+    assert local_target(PLAN, rows, 0, returning=False, dialog=False) == {"row": 1, "step": 0, "advance": True}
+
+
+def test_local_target_uses_alternatives_but_only_the_current_step_going_forward():
+    rows = ["Export as", "Print"]
+    assert local_target(PLAN, rows, 1, returning=False, dialog=False) == {"row": 0, "step": 1, "advance": True}
+    # Going forward, an earlier step's label is not a local answer; the model decides.
+    assert local_target(PLAN, ["File", "View"], 1, returning=False, dialog=False) == {}
+
+
+def test_local_target_leaves_duplicate_or_missing_labels_to_the_model():
+    assert local_target(PLAN, ["File", "file"], 0, returning=False, dialog=False) == {}
+    assert local_target(PLAN, ["Home", "View"], 0, returning=False, dialog=False) == {}
+
+
+def test_local_target_returning_from_a_dialog_prefers_its_cancel_button():
+    rows = ["Save", "Cancel", "File"]
+    assert local_target(PLAN, rows, 2, returning=True, dialog=True) == {"row": 1, "step": 2, "advance": False}
+    # Returning without a dialog searches every earlier step.
+    assert local_target(PLAN, ["File"], 2, returning=True, dialog=False) == {"row": 0, "step": 0, "advance": True}
+
+
+def test_look_ahead_moves_on_when_the_next_label_newly_appears():
+    """A click on a button's edge opened the menu; the next step is now visible."""
+    before = ["File", "Edit", "View"]
+    after = ["File", "Edit", "View", "New", "Export", "Print"]
+    assert local_target(PLAN, after, 0, returning=False, dialog=False, previous=before) == {
+        "row": 4, "step": 1, "advance": True,
+    }
+    # Without the earlier labels the guide stays on the step the user is on.
+    assert local_target(PLAN, after, 0, returning=False, dialog=False) == {"row": 0, "step": 0, "advance": True}
+
+
+def test_look_ahead_ignores_a_next_label_that_was_already_visible():
+    rows = ["File", "Export"]
+    assert local_target(PLAN, rows, 0, returning=False, dialog=False, previous=rows) == {
+        "row": 0, "step": 0, "advance": True,
+    }
+
+
+def test_look_ahead_needs_a_unique_label_and_a_next_step():
+    before = ["File"]
+    assert local_target(PLAN, ["File", "Export", "Export"], 0, returning=False, dialog=False, previous=before) == {
+        "row": 0, "step": 0, "advance": True,
+    }
+    assert local_target(PLAN, ["Save", "Done"], 2, returning=False, dialog=False, previous=["Done"]) == {
+        "row": 0, "step": 2, "advance": True,
+    }
+
+
+def test_look_ahead_is_off_while_returning():
+    before = ["Save"]
+    after = ["Save", "Export"]
+    assert local_target(PLAN, after, 0, returning=True, dialog=False, previous=before) == {}
+
+
+@pytest.mark.parametrize(("reply", "expected"), [
+    ('{"row": 2, "advance": true}', {"row": 2, "step": 1, "advance": True}),
+    ('{"row": 0, "advance": false}', {"row": 0, "step": 1, "advance": False}),
+    ('{"row": null, "advance": false}', {}),
+    ('{"row": 3, "advance": true}', {}),
+    ('{"row": -1, "advance": true}', {}),
+    ('{"row": true, "advance": true}', {}),
+    ('{"row": 1, "advance": "yes"}', {}),
+    ('[1, true]', {}),
+    ("not json", {}),
+    (None, {}),
+])
+def test_model_target_accepts_only_a_row_in_the_latest_capture(reply, expected):
+    assert model_target(reply, row_count=3, step=1) == expected
+
+
+def test_execute_tool_rejects_an_invalid_plan():
+    assert json.loads(screen_guide.execute_tool({"steps": []}))["status"] == "invalid_plan"
+
+
+@pytest.mark.parametrize(("response", "status"), [
+    ({"status": "started"}, "started"),
+    ({"status": "cancelled"}, "cancelled"),
+    ({"status": "unavailable"}, "unavailable"),
+    ({"status": "requested"}, "unavailable"),
+    ({}, "unavailable"),
+    (None, "unavailable"),
+])
+def test_tool_outcome_only_reports_known_decisions(response, status):
+    outcome = screen_guide.tool_outcome(response)
+    assert outcome["status"] == status
+    assert outcome["message"]
+
+
+class _GuideRegistry:
+    def execute(self, name, inputs):  # noqa: ANN001
+        assert name == screen_guide.TOOL_NAME
+        return screen_guide.execute_tool(inputs)
+
+
+def _run_guide_tool(monkeypatch, callback):
+    from core.llm_clients import client
+
+    monkeypatch.setattr(client, "_TOOL_REGISTRY", _GuideRegistry())
+    client.set_live_model_tool_ui_callback(callback)
+    try:
+        return json.loads(client._execute_model_tool(
+            screen_guide.TOOL_NAME, {"steps": PLAN}, allowed_tools=[screen_guide.TOOL_NAME],
+        ))
+    finally:
+        client.set_live_model_tool_ui_callback(None)
+
+
+@pytest.mark.parametrize("status", ["started", "cancelled", "unavailable"])
+def test_tool_result_reports_the_users_decision(monkeypatch, status):
+    requests = []
+
+    def decide(request):
+        requests.append(request)
+        return {"status": status}
+
+    result = _run_guide_tool(monkeypatch, decide)
+
+    assert requests == [{"action": screen_guide.TOOL_NAME, "steps": PLAN}]
+    assert result["status"] == status
+    assert "_openwand_ui_request" not in result
+    if status != "started":
+        assert "Do not say a guide started" in result["message"]
+
+
+def test_tool_result_never_claims_a_guide_without_a_live_ui(monkeypatch):
+    assert _run_guide_tool(monkeypatch, None)["status"] == "unavailable"
+
+    def broken(_request):
+        raise RuntimeError("UI went away")
+
+    assert _run_guide_tool(monkeypatch, broken)["status"] == "unavailable"
+
+
+@pytest.mark.usefixtures("isolated_default_profile")
+def test_screen_guide_warning_setting_defaults_on_persists_and_reloads(tmp_path, monkeypatch):
+    env_file = tmp_path / ".env"
+    env_file.write_text("# test settings\n", encoding="utf-8")
+    monkeypatch.setattr(config, "_ENV_FILE", env_file)
+    monkeypatch.setattr(config, "_LOADED_DOTENV_KEYS", set())
+    # Record the variable so monkeypatch removes it again after reload sets it.
+    monkeypatch.setenv("SCREEN_GUIDE_WARNING", "True")
+    monkeypatch.delenv("SCREEN_GUIDE_WARNING")
+    config.reload()
+    assert config.SCREEN_GUIDE_WARNING is True
+
+    assert config.set_screen_guide_warning(False) is False
+    assert config.SCREEN_GUIDE_WARNING is False
+    assert "SCREEN_GUIDE_WARNING=False" in env_file.read_text(encoding="utf-8")
+    config.reload()
+    assert config.SCREEN_GUIDE_WARNING is False
+
+    config.set_screen_guide_warning(True)
+    config.reload()
+    assert config.SCREEN_GUIDE_WARNING is True
+    assert env_file.read_text(encoding="utf-8").count("SCREEN_GUIDE_WARNING=") == 1
+
+
+windows_qt = pytest.mark.skipif(sys.platform != "win32", reason="the screen guide UI is Windows-only")
+
+
+@pytest.fixture
+def qt_app():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    widgets = pytest.importorskip("PySide6.QtWidgets")
+    return widgets.QApplication.instance() or widgets.QApplication(sys.argv)
+
+
+@windows_qt
+@pytest.mark.parametrize(("button", "choice", "continued"), [
+    ("cancel_button", "cancel", False),
+    ("continue_button", "continue", True),
+    ("never_button", "never", True),
+])
+def test_warning_names_the_app_and_returns_each_choice(qt_app, button, choice, continued):
+    from PySide6.QtWidgets import QLabel
+
+    from ui.screen_guide import ScreenGuideWarning
+
+    resumed = []
+    dialog = ScreenGuideWarning("Untitled - Notepad", lambda: resumed.append(True))
+    try:
+        assert dialog.windowTitle() == "Start screen guide?"
+        texts = [label.text() for label in dialog.findChildren(QLabel)]
+        assert "OpenWand will guide you in Untitled - Notepad." in texts
+        assert any("takes screenshots of this window" in text for text in texts)
+        assert any("may send this window's text to your AI model" in text for text in texts)
+        assert [dialog.cancel_button.accessibleName(), dialog.continue_button.accessibleName(),
+                dialog.never_button.accessibleName()] == ["Cancel", "Continue", "Never show me this again"]
+        assert dialog.continue_button.isDefault()
+
+        getattr(dialog, button).click()
+
+        assert dialog.choice == choice
+        # The app comes back to the front before the warning closes.
+        assert resumed == ([True] if continued else [])
+    finally:
+        dialog.deleteLater()
+
+
+@windows_qt
+def test_closing_the_warning_cancels(qt_app):
+    from ui.screen_guide import ScreenGuideWarning
+
+    dialog = ScreenGuideWarning("Settings")
+    try:
+        dialog.reject()
+        assert dialog.choice == "cancel"
+    finally:
+        dialog.deleteLater()
+
+
+@windows_qt
+def test_click_area_covers_button_padding_or_the_real_control(qt_app):
+    from ui.screen_guide import click_area
+
+    label = (100, 200, 140, 216)
+    left, top, right, bottom = click_area(label, None)
+    assert left <= 100 - 12 and right >= 140 + 12
+    assert top <= 200 - 7 and bottom >= 216 + 7
+    assert click_area(label, (80, 190, 170, 230)) == (80, 190, 170, 230)

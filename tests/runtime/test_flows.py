@@ -3509,12 +3509,6 @@ def test_context_policy_failure_contract_fails_closed_at_runtime_boundary():
     assert built.ambient_ctx.endswith("[captured context truncated at safety limit]")
 
 
-def expected_ask_tools(names: list[str]) -> list[str]:
-    if sys.platform == "win32" and config.CHAT_EXECUTION_MODE == "openwand":
-        return [*names, SCREEN_GUIDE_TOOL]
-    return names
-
-
 def test_document_model_mode_preview_does_not_inject_active_document():
     """Verify model-mode document preview does not frontload document text."""
     rows = [
@@ -3543,7 +3537,7 @@ def test_document_model_mode_preview_does_not_inject_active_document():
     assert brain.calls_for("brain.context.active_document")
     assert query["active_document_text"] == ""
     assert query["include_active_document"] is False
-    assert query["allowed_tools"] == expected_ask_tools(["web_search", "retrieve_website", "get_context.documents"])
+    assert query["allowed_tools"] == ["web_search", "retrieve_website", "get_context.documents"]
     summary_labels = [item["label"] for item in ui.last_call("ui.context.summary")["params"]["items"]]
     assert "App" in summary_labels
     assert "Active document" not in summary_labels
@@ -3572,7 +3566,7 @@ def test_context_modes_map_on_browser_and_git_to_frontloaded_context():
     # memory defaults to "off" and browser/git context is frontloaded rather than
     # offered as tools. Public web tools remain available independently.
     assert query["use_tools"] is True
-    assert query["allowed_tools"] == expected_ask_tools(["web_search", "retrieve_website"])
+    assert query["allowed_tools"] == ["web_search", "retrieve_website"]
     assert query["frontload_tools"] == ["git_status", "git_diff"]
     assert "[Browser/Web]" in query["ambient_text"]
     assert "https://example.test/page" in query["ambient_text"]
@@ -7378,7 +7372,7 @@ def test_caller_tool_overrides_reach_brain_query():
         ui.emit("ui.intent.chosen", {"custom": "run it"})
 
     query = brain.last_call("brain.query")["params"]
-    assert set(query["allowed_tools"]) == set(expected_ask_tools(["web_search", "retrieve_website", "my_tool", "other_tool"]))
+    assert set(query["allowed_tools"]) == {"web_search", "retrieve_website", "my_tool", "other_tool"}
     assert query["pinned_tools"] == ['web_search', 'retrieve_website', 'my_tool']
     assert query["use_tools"] is True
 
@@ -8100,25 +8094,41 @@ def test_chat_request_forwards_live_file_activity_to_monitor_link():
     assert activity[0]["relative_path"] == "notes.txt"
 
 
-@pytest.mark.parametrize("method", ["brain.chat", "brain.query"])
-def test_screen_guide_tool_reaches_the_original_window(method, monkeypatch):
+GUIDE_STEPS = [{"instruction": "Click File", "labels": ["File"]}]
+
+
+def _guide_flow(method, monkeypatch, *, start=None, target=42, warning=True, holder=None):
+    """Run one prompt whose model asks for a guide; return the fakes and what it saw."""
     monkeypatch.setattr(config, "CHAT_EXECUTION_MODE", "openwand")
+    monkeypatch.setattr(config, "SCREEN_GUIDE_WARNING", warning, raising=False)
     monkeypatch.setattr(flows_module, "sys", type("Windows", (), {"platform": "win32"}))
-    steps = [{"instruction": "Click File", "labels": ["File"]}]
+    seen: dict[str, Any] = {}
 
     def model_stream(params, on_event):
-        assert SCREEN_GUIDE_TOOL in params["allowed_tools"]
-        on_event("model_tool.ui.request", {"action": SCREEN_GUIDE_TOOL, "steps": steps}, 1)
-        on_event("reply.done", {"text": "I’ve started the guide."}, 1)
-        return {"text": "I’ve started the guide."}
+        seen["tools"] = list(params["allowed_tools"])
+        if SCREEN_GUIDE_TOOL in params["allowed_tools"]:
+            on_event("model_tool.ui.request", {
+                "action": SCREEN_GUIDE_TOOL, "steps": GUIDE_STEPS, "request_id": "guide-request",
+            }, 1)
+        on_event("reply.done", {"text": "Done."}, 1)
+        return {"text": "Done."}
 
-    native = FakeWorker({"native.context.active_app": lambda _: {"window_id": 42}})
+    native = FakeWorker({
+        "native.screen_guide.target": lambda params: {
+            "window_id": target if params.get("window_id") in (0, target) else 0,
+        },
+    })
     brain = FakeWorker(
         handlers={"brain.screen_guide.resolve": lambda _: {"row": 0, "step": 0, "advance": True}},
         stream_handlers={method: model_stream},
     )
-    ui = FakeWorker({"ui.screen_guide.track": lambda _: {"current": True}})
-    flow, _, ui, _, _ = make_flow(native=native, brain=brain, ui=ui)
+    ui = FakeWorker({
+        "ui.screen_guide.track": lambda _: {"current": True},
+        "ui.screen_guide.start": start or (lambda _: {"status": "started"}),
+    })
+    flow, native, ui, brain, _ = make_flow(native=native, brain=brain, ui=ui)
+    if holder is not None:
+        holder["flow"] = flow
     if method == "brain.chat":
         ui.emit("ui.chat.request", {
             "request_id": "guide-chat",
@@ -8126,14 +8136,122 @@ def test_screen_guide_tool_reaches_the_original_window(method, monkeypatch):
         })
     else:
         flow._query("Show me where to click to export this file", PendingInvocation(intent_target_pid=42))
+    return flow, native, ui, brain, seen
 
-    assert ui.last_call("ui.screen_guide.start")["params"] == {"hwnd": 42, "steps": steps}
+
+def _guide_answer(brain) -> dict[str, Any]:
+    call = brain.last_call("brain.model_tool.ui.respond")
+    assert call["params"]["request_id"] == "guide-request"
+    return call["params"]["response"]
+
+
+@pytest.mark.parametrize("method", ["brain.chat", "brain.query"])
+def test_screen_guide_tool_reaches_the_original_window(method, monkeypatch):
+    _flow, native, ui, brain, seen = _guide_flow(method, monkeypatch)
+
+    assert SCREEN_GUIDE_TOOL in seen["tools"]
+    # Chat asks for the app behind OpenWand; a hotkey prompt checks only its own window.
+    expected_window = 0 if method == "brain.chat" else 42
+    assert native.last_call("native.screen_guide.target")["params"] == {"window_id": expected_window}
+    assert ui.last_call("ui.screen_guide.start")["params"] == {"hwnd": 42, "steps": GUIDE_STEPS, "warn": True}
+    assert _guide_answer(brain) == {"status": "started"}
+
     ui.emit("ui.screen_guide.scan", {
-        "session": "guide", "token": "capture", "steps": steps, "rows": ["File"],
-        "step": 0, "returning": False, "dialog": False,
+        "session": "guide", "token": "capture", "steps": GUIDE_STEPS, "rows": ["File"],
+        "step": 0, "returning": False, "dialog": False, "previous": ["Edit"],
     })
+    assert brain.last_call("brain.screen_guide.resolve")["params"]["previous"] == ["Edit"]
     assert ui.last_call("ui.screen_guide.result")["params"] == {
         "token": "capture", "result": {"row": 0, "step": 0, "advance": True},
+    }
+
+
+@pytest.mark.parametrize("method", ["brain.chat", "brain.query"])
+def test_screen_guide_is_not_offered_without_a_clear_target(method, monkeypatch):
+    _flow, _native, ui, _brain, seen = _guide_flow(method, monkeypatch, target=0)
+
+    assert SCREEN_GUIDE_TOOL not in seen["tools"]
+    assert not ui.calls_for("ui.screen_guide.start")
+
+
+def test_hotkey_prompt_without_a_captured_window_never_guesses_one(monkeypatch):
+    monkeypatch.setattr(flows_module, "sys", type("Windows", (), {"platform": "win32"}))
+    monkeypatch.setattr(config, "CHAT_EXECUTION_MODE", "openwand")
+    native = FakeWorker({"native.screen_guide.target": lambda _: {"window_id": 7}})
+    flow, native, _ui, _brain, _audio = make_flow(native=native)
+
+    assert flow._begin_screen_guide_turn({}, 0)[1] == 0
+    assert not native.calls_for("native.screen_guide.target")
+
+
+@pytest.mark.parametrize("method", ["brain.chat", "brain.query"])
+def test_cancelled_warning_starts_no_guide_and_tells_the_model(method, monkeypatch):
+    saved: list[bool] = []
+    monkeypatch.setattr(config, "set_screen_guide_warning", saved.append, raising=False)
+
+    _flow, _native, _ui, brain, _seen = _guide_flow(
+        method, monkeypatch, start=lambda _: {"status": "cancelled"},
+    )
+
+    assert _guide_answer(brain) == {"status": "cancelled"}
+    assert saved == []
+
+
+def test_never_show_again_continues_and_turns_the_warning_off(monkeypatch):
+    saved: list[bool] = []
+    monkeypatch.setattr(config, "set_screen_guide_warning", saved.append, raising=False)
+
+    _flow, _native, ui, brain, _seen = _guide_flow(
+        "brain.chat", monkeypatch, start=lambda _: {"status": "started", "never_again": True},
+    )
+
+    assert ui.last_call("ui.screen_guide.start")["params"]["warn"] is True
+    assert _guide_answer(brain) == {"status": "started"}
+    assert saved == [False]
+
+
+def test_turned_off_warning_starts_the_guide_directly(monkeypatch):
+    _flow, _native, ui, brain, _seen = _guide_flow("brain.chat", monkeypatch, warning=False)
+
+    assert ui.last_call("ui.screen_guide.start")["params"]["warn"] is False
+    assert _guide_answer(brain) == {"status": "started"}
+
+
+@pytest.mark.parametrize("reply", [{}, None, {"status": "requested"}, {"shown": True}])
+def test_guide_that_did_not_start_is_reported_unavailable(monkeypatch, reply):
+    _flow, _native, _ui, brain, _seen = _guide_flow("brain.chat", monkeypatch, start=lambda _: reply)
+
+    assert _guide_answer(brain) == {"status": "unavailable"}
+
+
+@pytest.mark.parametrize("method", ["brain.chat", "brain.query"])
+def test_guide_started_after_its_reply_was_replaced_is_taken_down(method, monkeypatch):
+    holder: dict[str, Any] = {}
+
+    def newer_prompt_while_warning_was_open(_params):
+        holder["flow"]._screen_guide_turn += 1
+        return {"status": "started"}
+
+    _flow, _native, ui, brain, _seen = _guide_flow(
+        method, monkeypatch, start=newer_prompt_while_warning_was_open, holder=holder,
+    )
+
+    assert ui.calls_for("ui.screen_guide.stop")
+    assert _guide_answer(brain) == {"status": "cancelled"}
+
+
+def test_guide_request_after_the_reply_was_stopped_is_still_answered(monkeypatch):
+    monkeypatch.setattr(flows_module, "sys", type("Windows", (), {"platform": "win32"}))
+    flow, _native, ui, brain, _audio = make_flow()
+
+    flow._handle_model_tool_ui_request(
+        {"action": SCREEN_GUIDE_TOOL, "steps": GUIDE_STEPS, "request_id": "late"},
+        guide_turn=flow._screen_guide_turn, guide_hwnd=42, still_current=lambda: False,
+    )
+
+    assert not ui.calls_for("ui.screen_guide.start")
+    assert brain.last_call("brain.model_tool.ui.respond")["params"] == {
+        "request_id": "late", "response": {"status": "cancelled"},
     }
 
 
@@ -8592,7 +8710,7 @@ def test_hotkey_followup_injects_active_chat_file_context():
     assert "Original ambient context" in query["ambient_text"]
     assert "Conversation Context" in query["ambient_text"]
     assert "Conversation File Context" in query["ambient_text"]
-    assert query["allowed_tools"] == expected_ask_tools(["web_search", "retrieve_website"])
+    assert query["allowed_tools"] == ["web_search", "retrieve_website"]
     assert query["pinned_tools"] == ['web_search', 'retrieve_website']
     assert query["file_access_mode"] == "off"
 
@@ -8634,9 +8752,9 @@ def test_hotkey_followup_keeps_current_tools_separate_from_active_chat_tools():
         ui.emit("ui.intent.chosen", {"custom": "Use page and edit that file"})
 
     query = brain.last_call("brain.query")["params"]
-    assert query["allowed_tools"] == expected_ask_tools([
+    assert query["allowed_tools"] == [
         "web_search", "retrieve_website", "get_context.documents", "get_context.browser",
-    ])
+    ]
     assert query["pinned_tools"] == ['web_search', 'retrieve_website', 'get_context']
     assert query["file_access_mode"] == "off"
     assert query["use_tools"] is True

@@ -594,6 +594,31 @@ def _runtime_debug() -> dict[str, Any]:
     return debug
 
 
+def screen_guide_target(window_id: int = 0) -> dict[str, Any]:
+    """Return the app window a screen guide may run in, or ``window_id: 0``.
+
+    A hotkey prompt passes the window captured at hotkey time and only that
+    window is checked. Chat passes nothing and gets the app directly behind
+    OpenWand. Always-on-top, tool, owned, cloaked, minimized and OpenWand
+    windows are never chosen.
+    """
+    if not IS_WIN:
+        return {"window_id": 0}
+    try:
+        from core.platform.windows_screen_guide import find_guide_window
+
+        hwnd = find_guide_window(int(window_id or 0), is_own=_win_is_openwand_ui_window)
+    except Exception:
+        hwnd = 0
+    if not hwnd:
+        return {"window_id": 0}
+    return {
+        "window_id": hwnd,
+        "title": _win_window_title(hwnd),
+        "process_name": _win_process_name(_win_window_pid(hwnd)),
+    }
+
+
 def _active_app() -> dict[str, Any]:
     """Handle active app for runtime workers native host."""
     global _last_context_window_debug
@@ -4351,7 +4376,7 @@ HANDLERS = {
     "native.hotkeys.stop": hotkeys_stop,
     "native.hotkeys.reload": hotkeys_reload,
     "native.context.snapshot": context_snapshot,
-    "native.context.active_app": _active_app,
+    "native.screen_guide.target": screen_guide_target,
     "native.context.app_selection": context_app_selection,
     "native.selection.anchor.resolve": selection_anchor_resolve,
     "native.selection.anchor.release": selection_anchor_release,

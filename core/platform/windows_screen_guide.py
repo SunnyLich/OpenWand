@@ -7,6 +7,7 @@ import os
 import queue
 import subprocess
 import threading
+from collections.abc import Callable
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
@@ -76,6 +77,23 @@ while ($true) {
 
 type Rect = tuple[int, int, int, int]
 
+_GA_ROOT = 2
+_GA_ROOTOWNER = 3
+_GW_OWNER = 4
+_GW_HWNDNEXT = 2
+_GWL_STYLE = -16
+_GWL_EXSTYLE = -20
+_WS_CHILD = 0x40000000
+_WS_EX_TOOLWINDOW = 0x00000080
+_WS_EX_TOPMOST = 0x00000008
+_WS_EX_NOACTIVATE = 0x08000000
+_DWMWA_CLOAKED = 14
+_SM_SWAPBUTTON = 23
+_VK_LBUTTON = 0x01
+_VK_RBUTTON = 0x02
+_SHELL_CLASSES = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
+_MIN_GUIDE_SIZE = (160, 100)
+
 
 @dataclass(frozen=True)
 class Surface:
@@ -115,7 +133,107 @@ def _user32():
     user.GetAncestor.restype = wintypes.HWND
     user.WindowFromPoint.argtypes = (wintypes.POINT,)
     user.WindowFromPoint.restype = wintypes.HWND
+    user.GetWindow.argtypes = (wintypes.HWND, wintypes.UINT)
+    user.GetWindow.restype = wintypes.HWND
+    user.GetWindowLongW.argtypes = (wintypes.HWND, ctypes.c_int)
+    user.GetWindowLongW.restype = ctypes.c_long
     return user
+
+
+def primary_button_vk() -> int:
+    """Return the physical button that acts as the primary (left) click.
+
+    ``GetAsyncKeyState`` and low-level mouse hooks report physical buttons, so
+    users who swapped buttons in Windows click with the physical right one.
+    """
+    swapped = bool(ctypes.windll.user32.GetSystemMetrics(_SM_SWAPBUTTON))
+    return _VK_RBUTTON if swapped else _VK_LBUTTON
+
+
+def _cloaked(hwnd: int) -> bool:
+    value = ctypes.c_int(0)
+    try:
+        ctypes.windll.dwmapi.DwmGetWindowAttribute(
+            wintypes.HWND(hwnd), _DWMWA_CLOAKED, ctypes.byref(value), ctypes.sizeof(value),
+        )
+    except OSError:
+        return False
+    return bool(value.value)
+
+
+def window_title(hwnd: int) -> str:
+    user = ctypes.windll.user32
+    length = int(user.GetWindowTextLengthW(wintypes.HWND(hwnd)) or 0)
+    if length <= 0:
+        return ""
+    buffer = ctypes.create_unicode_buffer(min(length, 1024) + 1)
+    user.GetWindowTextW(wintypes.HWND(hwnd), buffer, len(buffer))
+    return " ".join(buffer.value.split())
+
+
+def guidable(hwnd: int, *, is_own: Callable[[int], bool]) -> bool:
+    """Whether a top-level window is an ordinary app window the user works in.
+
+    Always-on-top windows, tool palettes, owned popups, cloaked (hidden) store
+    apps, minimized and tiny windows, the desktop, the taskbar, and OpenWand's
+    own windows are never guided.
+    """
+    user = _user32()
+    if not hwnd or not user.IsWindow(wintypes.HWND(hwnd)) or not user.IsWindowVisible(wintypes.HWND(hwnd)):
+        return False
+    if user.IsIconic(wintypes.HWND(hwnd)) or int(user.GetAncestor(hwnd, _GA_ROOT) or 0) != hwnd:
+        return False
+    if user.GetWindow(hwnd, _GW_OWNER) or _class_name(user, hwnd) in _SHELL_CLASSES:
+        return False
+    style = int(user.GetWindowLongW(hwnd, _GWL_STYLE)) & 0xFFFFFFFF
+    extended = int(user.GetWindowLongW(hwnd, _GWL_EXSTYLE)) & 0xFFFFFFFF
+    if style & _WS_CHILD or extended & (_WS_EX_TOOLWINDOW | _WS_EX_TOPMOST | _WS_EX_NOACTIVATE):
+        return False
+    left, top, right, bottom = _window_rect(user, hwnd)
+    if right - left < _MIN_GUIDE_SIZE[0] or bottom - top < _MIN_GUIDE_SIZE[1]:
+        return False
+    pid, _ = _pid_and_thread(user, hwnd)
+    if not pid or pid == os.getpid() or is_own(hwnd) or _cloaked(hwnd):
+        return False
+    return bool(window_title(hwnd))
+
+
+def find_guide_window(hwnd: int = 0, *, is_own: Callable[[int], bool]) -> int:
+    """Return the app window a guide may run in, or 0.
+
+    With ``hwnd`` (the window captured when the user pressed the hotkey) only
+    that window is checked. Without it, the foreground app is used; when the
+    foreground is OpenWand itself (for example Chat), the app directly behind
+    OpenWand's windows is used, skipping anything that is not an ordinary app
+    window.
+    """
+    user = _user32()
+    if hwnd:
+        root = int(user.GetAncestor(hwnd, _GA_ROOTOWNER) or 0)
+        return root if guidable(root, is_own=is_own) else 0
+    foreground = int(user.GetForegroundWindow() or 0)
+    root = int(user.GetAncestor(foreground, _GA_ROOTOWNER) or 0) if foreground else 0
+    if root and guidable(root, is_own=is_own):
+        return root
+    if not root or not is_own(root):
+        return 0
+    seen: set[int] = set()
+    current = int(user.GetWindow(root, _GW_HWNDNEXT) or 0)
+    while current and current not in seen and len(seen) < 400:
+        seen.add(current)
+        if guidable(current, is_own=is_own):
+            return current
+        if user.IsWindowVisible(wintypes.HWND(current)) and not is_own(current):
+            extended = int(user.GetWindowLongW(current, _GWL_EXSTYLE)) & 0xFFFFFFFF
+            if not (extended & (_WS_EX_TOOLWINDOW | _WS_EX_TOPMOST | _WS_EX_NOACTIVATE)) and not _cloaked(current):
+                # The first ordinary visible window behind OpenWand is the
+                # one the user last worked in; if it can't be guided, none is.
+                if not user.GetWindow(current, _GW_OWNER) and not user.IsIconic(wintypes.HWND(current)):
+                    left, top, right, bottom = _window_rect(user, current)
+                    if right - left >= _MIN_GUIDE_SIZE[0] and bottom - top >= _MIN_GUIDE_SIZE[1]:
+                        return 0
+        current = int(user.GetWindow(current, _GW_HWNDNEXT) or 0)
+    return 0
 
 
 def _pid_and_thread(user, hwnd: int) -> tuple[int, int]:
@@ -141,21 +259,33 @@ class WindowTarget:
 
     def __init__(self, hwnd: int) -> None:
         self.user = _user32()
-        self.root = int(self.user.GetAncestor(hwnd, 3) or 0)
+        self.root = int(self.user.GetAncestor(hwnd, _GA_ROOTOWNER) or 0)
         self.pid, _ = _pid_and_thread(self.user, self.root)
-        if not self.pid or self.pid == os.getpid() or _class_name(self.user, self.root) in {
-            "Progman", "WorkerW", "Shell_TrayWnd",
-        }:
+        if not self.pid or self.pid == os.getpid() or _class_name(self.user, self.root) in _SHELL_CLASSES:
             raise ValueError("Open a window to guide first.")
+        self.primary = primary_button_vk()
+
+    @property
+    def name(self) -> str:
+        return window_title(self.root)
+
+    def alive(self) -> bool:
+        return bool(self.user.IsWindow(wintypes.HWND(self.root)))
+
+    def box(self) -> Rect:
+        return _window_rect(self.user, self.root)
 
     def belongs(self, hwnd: int) -> bool:
         pid, _ = _pid_and_thread(self.user, hwnd)
-        return pid == self.pid and self.user.GetAncestor(hwnd, 3) == self.root
+        return pid == self.pid and self.user.GetAncestor(hwnd, _GA_ROOTOWNER) == self.root
 
     def own_foreground(self) -> bool:
         return _pid_and_thread(self.user, int(self.user.GetForegroundWindow() or 0))[0] == os.getpid()
 
     def restore(self) -> None:
+        """Bring the app back in front while OpenWand still may set the foreground."""
+        if self.user.IsIconic(wintypes.HWND(self.root)):
+            self.user.ShowWindow(wintypes.HWND(self.root), 9)  # SW_RESTORE
         if self.own_foreground():
             self.user.SetForegroundWindow(wintypes.HWND(self.root))
 
@@ -183,16 +313,154 @@ class WindowTarget:
         return Surface(hwnd, _window_rect(self.user, hwnd), hwnd != self.root)
 
     def accepts_point(self, surface: Surface, x: int, y: int) -> bool:
+        """Whether a click at this point reaches the app rather than a covering window.
+
+        Store apps (hosted by ApplicationFrameHost) and WebView2 apps draw their
+        content in child windows of another process, so the hit is compared by
+        its top-level window, not only by process.
+        """
         hit = int(self.user.WindowFromPoint(wintypes.POINT(x, y)) or 0)
-        return hit == surface.hwnd or self.belongs(hit)
+        if not hit:
+            return False
+        if hit == surface.hwnd or self.belongs(hit):
+            return True
+        root = int(self.user.GetAncestor(hit, _GA_ROOT) or 0)
+        return root in {surface.hwnd, self.root} or int(self.user.GetAncestor(hit, _GA_ROOTOWNER) or 0) == self.root
+
+    def control_box(self, surface: Surface, label: Rect) -> Rect | None:
+        """Return a classic child control's bounds around a label, when there is one."""
+        x, y = (label[0] + label[2]) // 2, (label[1] + label[3]) // 2
+        hit = int(self.user.WindowFromPoint(wintypes.POINT(x, y)) or 0)
+        if not hit or hit in {surface.hwnd, self.root}:
+            return None
+        if int(self.user.GetAncestor(hit, _GA_ROOT) or 0) not in {surface.hwnd, self.root}:
+            return None
+        left, top, right, bottom = _window_rect(self.user, hit)
+        label_area = max(1, (label[2] - label[0]) * (label[3] - label[1]))
+        width, height = right - left, bottom - top
+        if not (left <= label[0] and top <= label[1] and right >= label[2] and bottom >= label[3]):
+            return None
+        if width > 640 or height > 160 or width * height > label_area * 24:
+            return None
+        return (left, top, right, bottom)
 
     def mouse(self) -> tuple[bool, tuple[int, int]]:
         point = wintypes.POINT()
         self.user.GetCursorPos(ctypes.byref(point))
-        return bool(self.user.GetAsyncKeyState(1) & 0x8000), (point.x, point.y)
+        return bool(self.user.GetAsyncKeyState(self.primary) & 0x8000), (point.x, point.y)
+
+    def secondary_down(self) -> bool:
+        other = _VK_LBUTTON if self.primary == _VK_RBUTTON else _VK_RBUTTON
+        return bool(self.user.GetAsyncKeyState(other) & 0x8000)
 
     def key_down(self, code: int) -> bool:
         return bool(self.user.GetAsyncKeyState(code) & 0x8000)
+
+
+def native_window_rect(hwnd: int) -> Rect:
+    return _window_rect(_user32(), hwnd)
+
+
+class _MouseHookData(ctypes.Structure):
+    _fields_ = [
+        ("pt", wintypes.POINT), ("mouseData", wintypes.DWORD), ("flags", wintypes.DWORD),
+        ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t),
+    ]
+
+
+class PrimaryClicks:
+    """Record primary-button presses and releases with a low-level mouse hook.
+
+    Polling the button state misses taps shorter than the poll interval, such
+    as touchpad taps. The hook runs on its own thread with its own message
+    loop, only records events, and always passes them on, so a busy OpenWand
+    window can never delay the user's mouse.
+    """
+
+    _WM_QUIT = 0x0012
+    _DOWN = {0x0201: _VK_LBUTTON, 0x0204: _VK_RBUTTON}  # WM_LBUTTONDOWN, WM_RBUTTONDOWN
+    _UP = {0x0202: _VK_LBUTTON, 0x0205: _VK_RBUTTON}  # WM_LBUTTONUP, WM_RBUTTONUP
+
+    def __init__(self) -> None:
+        self._events: queue.SimpleQueue[tuple[bool, tuple[int, int]]] = queue.SimpleQueue()
+        self._thread: threading.Thread | None = None
+        self._thread_id = 0
+        self._ready = threading.Event()
+        self._running = False
+        self._primary = _VK_LBUTTON
+
+    @property
+    def running(self) -> bool:
+        return self._running
+
+    def start(self) -> bool:
+        if self._running:
+            return True
+        self.drain()
+        self._primary = primary_button_vk()
+        self._ready.clear()
+        thread = threading.Thread(target=self._run, name="Screen guide mouse hook", daemon=True)
+        self._thread = thread
+        thread.start()
+        self._ready.wait(2.0)
+        return self._running
+
+    def stop(self) -> None:
+        thread, self._thread = self._thread, None
+        if thread is not None and self._thread_id:
+            ctypes.windll.user32.PostThreadMessageW(self._thread_id, self._WM_QUIT, 0, 0)
+            thread.join(timeout=2.0)
+        self._running = False
+        self._thread_id = 0
+        self.drain()
+
+    def drain(self) -> list[tuple[bool, tuple[int, int]]]:
+        events = []
+        while True:
+            try:
+                events.append(self._events.get_nowait())
+            except queue.Empty:
+                return events
+
+    def _run(self) -> None:
+        user = ctypes.WinDLL("user32", use_last_error=True)
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        result_type = getattr(wintypes, "LRESULT", wintypes.LPARAM)
+        hook_type = ctypes.WINFUNCTYPE(result_type, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+        user.SetWindowsHookExW.argtypes = (ctypes.c_int, hook_type, wintypes.HINSTANCE, wintypes.DWORD)
+        user.SetWindowsHookExW.restype = wintypes.HANDLE
+        user.CallNextHookEx.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+        user.CallNextHookEx.restype = result_type
+        user.UnhookWindowsHookEx.argtypes = (wintypes.HANDLE,)
+        kernel.GetModuleHandleW.restype = wintypes.HMODULE
+        events = self._events
+
+        def on_mouse(code, message, data):
+            if code == 0:
+                button = self._DOWN.get(message) or self._UP.get(message)
+                if button == self._primary:
+                    info = ctypes.cast(data, ctypes.POINTER(_MouseHookData)).contents
+                    events.put((message in self._DOWN, (int(info.pt.x), int(info.pt.y))))
+            return user.CallNextHookEx(None, code, message, data)
+
+        callback = hook_type(on_mouse)
+        hook = user.SetWindowsHookExW(14, callback, kernel.GetModuleHandleW(None), 0)  # WH_MOUSE_LL
+        if not hook:
+            self._ready.set()
+            return
+        message = wintypes.MSG()
+        # Create this thread's message queue before stop() may post WM_QUIT.
+        user.PeekMessageW(ctypes.byref(message), None, 0x0400, 0x0400, 0)
+        self._thread_id = int(kernel.GetCurrentThreadId())
+        self._running = True
+        self._ready.set()
+        try:
+            while user.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
+                user.TranslateMessage(ctypes.byref(message))
+                user.DispatchMessageW(ctypes.byref(message))
+        finally:
+            user.UnhookWindowsHookEx(hook)
+            self._running = False
 
 
 def grab(surface: Surface) -> Frame:

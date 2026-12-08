@@ -395,8 +395,12 @@ def set_live_file_event_callback(callback: Callable[[dict], None] | None) -> Non
     _LIVE_TOOL_CONTEXT.file_event_callback = callback
 
 
-def set_live_model_tool_ui_callback(callback: Callable[[dict], None] | None) -> None:
-    """Set the bounded UI-request callback for model tools in this request."""
+def set_live_model_tool_ui_callback(callback: Callable[[dict], object] | None) -> None:
+    """Set the bounded UI-request callback for model tools in this request.
+
+    The callback returns the UI's answer for requests that wait on the user,
+    such as the screen guide's start decision, and ``None`` otherwise.
+    """
     if callback is None:
         if hasattr(_LIVE_TOOL_CONTEXT, "model_tool_ui_callback"):
             delattr(_LIVE_TOOL_CONTEXT, "model_tool_ui_callback")
@@ -526,14 +530,18 @@ def _consume_model_tool_ui_request(name: str, result: str) -> str:
         return cleaned
     action = request.get("action")
     if action == screen_guide.TOOL_NAME and name == screen_guide.TOOL_NAME:
+        # Wait for the user's decision so the reply can say truthfully whether
+        # the guide is on screen. Without a live UI the guide cannot start.
         callback = getattr(_LIVE_TOOL_CONTEXT, "model_tool_ui_callback", None)
         steps = screen_guide.read_plan(request.get("steps"))
+        response = None
         if callback is not None and steps:
             try:
-                callback({"action": action, "steps": steps})
+                response = callback({"action": action, "steps": steps})
             except Exception:
-                pass
-        return cleaned
+                response = None
+        payload.update(screen_guide.tool_outcome(response))
+        return _stdlib_json.dumps(payload, ensure_ascii=False)
     if action != "show_virtual_workspace":
         return cleaned
     try:

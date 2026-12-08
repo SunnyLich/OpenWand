@@ -6810,5 +6810,26 @@ OpenWand se fermera pour terminer la réinitialisation. Rouvrez-le ensuite pour 
     <message><source>OpenWand will now close. The uninstaller will remove only the listed OpenWand-owned files after all OpenWand processes exit. If cleanup cannot finish, details will be saved here:
 {path}</source><translation>OpenWand va se fermer. Le programme de désinstallation supprimera uniquement les fichiers OpenWand indiqués après la fermeture de tous ses processus. Si le nettoyage échoue, les détails seront enregistrés ici :
 {path}</translation></message>
+    <message><source>OpenWand screen guide</source><translation>Guide à l'écran d'OpenWand</translation></message>
+    <message><source>Cancel screen guide</source><translation>Annuler le guide à l'écran</translation></message>
+    <message><source>Looking for the next step…</source><translation>Recherche de l'étape suivante…</translation></message>
+    <message><source>OpenWand couldn’t read this window.</source><translation>OpenWand n'a pas pu lire cette fenêtre.</translation></message>
+    <message><source>Windows couldn’t read text in this window.</source><translation>Windows n'a pas pu lire le texte de cette fenêtre.</translation></message>
+    <message><source>Privacy blocked sending this screen text.</source><translation>La confidentialité a bloqué l'envoi du texte de cet écran.</translation></message>
+    <message><source>Couldn’t find the next step.</source><translation>Impossible de trouver l'étape suivante.</translation></message>
+    <message><source>The next control is covered.</source><translation>La commande suivante est masquée.</translation></message>
+    <message><source>Click {label}</source><translation>Cliquez sur {label}</translation></message>
+    <message><source>Previous</source><translation>Précédent</translation></message>
+    <message><source>Next</source><translation>Suivant</translation></message>
+    <message><source>Start screen guide?</source><translation>Démarrer le guide à l'écran ?</translation></message>
+    <message><source>OpenWand will guide you in {app}.</source><translation>OpenWand va vous guider dans {app}.</translation></message>
+    <message><source>To find each step, OpenWand takes screenshots of this window and reads its text on this computer. You do every click. OpenWand never clicks for you.</source><translation>Pour trouver chaque étape, OpenWand prend des captures de cette fenêtre et lit son texte sur cet ordinateur. C'est vous qui cliquez. OpenWand ne clique jamais à votre place.</translation></message>
+    <message><source>If OpenWand can't find a label itself, it may send this window's text to your AI model. Your privacy settings apply.</source><translation>Si OpenWand ne trouve pas un libellé lui-même, il peut envoyer le texte de cette fenêtre à votre modèle d'IA. Vos paramètres de confidentialité s'appliquent.</translation></message>
+    <message><source>Never show me this again</source><translation>Ne plus jamais afficher</translation></message>
+    <message><source>Paused. Go back to {app} to continue.</source><translation>En pause. Revenez dans {app} pour continuer.</translation></message>
+    <message><source>the app</source><translation>l'application</translation></message>
+    <message><source>Warn me before a screen guide reads an app window</source><translation>M'avertir avant qu'un guide à l'écran lise la fenêtre d'une application</translation></message>
+    <message><source>Screen guide warning</source><translation>Avertissement du guide à l'écran</translation></message>
+    <message><source>Before a screen guide starts, name the app it will read and explain that OpenWand takes screenshots of that window and may send its text to your AI model. Never show me this again in that warning turns this off.</source><translation>Avant le début d'un guide à l'écran, indique l'application qu'il lira et explique qu'OpenWand prend des captures de cette fenêtre et peut envoyer son texte à votre modèle d'IA. Choisir Ne plus jamais afficher dans cet avertissement désactive cette option.</translation></message>
   </context>
 </TS>

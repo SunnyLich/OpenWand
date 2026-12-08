@@ -6653,22 +6653,16 @@ class QtProtocolHost:
     def _screen_guide_request(self, action: str, params: dict[str, Any]) -> dict[str, Any]:
         from ui.screen_guide import ScreenGuide
 
-        if self._screen_guide is None and action in {"prepare", "start"}:
+        if self._screen_guide is None and action == "start":
             self._screen_guide = ScreenGuide(self.emit)
         guide = self._screen_guide
         if guide is None:
-            return {}
-        if action == "prepare":
-            guide.prepare()
-            return {}
+            return {"status": "unavailable"} if action == "start" else {}
         if action == "start":
-            def hide_prompt() -> None:
-                if self._chat is not None:
-                    self._chat.hide()
-                if self._bubble is not None:
-                    self._bubble.hide()
-
-            return {"shown": guide.start(int(params.get("hwnd") or 0), params.get("steps"), hide_prompt)}
+            return self._start_screen_guide(guide, params)
+        if action == "stop":
+            guide.stop()
+            return {}
         if action == "track":
             return {"current": guide.track_request(str(params.get("token") or ""), params.get("request_id"))}
         if action == "result":
@@ -6684,6 +6678,51 @@ class QtProtocolHost:
                 resumed = guide.end_review()
             return result if resumed else {"decision": "cancel"}
         return {}
+
+    def _start_screen_guide(self, guide: Any, params: dict[str, Any]) -> dict[str, Any]:
+        """Warn first when the setting is on, then start the guide; report what happened."""
+        from core.screen_guide import read_plan
+        from ui.screen_guide import CANCEL, NEVER, ask_to_start
+
+        steps = read_plan(params.get("steps"))
+        target = guide.target_for(int(params.get("hwnd") or 0)) if steps else None
+        if target is None:
+            return {"status": "unavailable"}
+        guide.prepare()
+        never_again = False
+        if params.get("warn", True):
+            choice = ask_to_start(target.name or t("the app"), target.box(), target.restore)
+            if choice == CANCEL:
+                guide.release_later()
+                return {"status": "cancelled"}
+            never_again = choice == NEVER
+        started = guide.start(target, steps, self._hide_prompt_for_screen_guide)
+        if not started:
+            guide.release_later()
+        return {"status": "started" if started else "unavailable", "never_again": never_again}
+
+    def _hide_prompt_for_screen_guide(self) -> Any:
+        """Hide Chat and the reply bubble; return how to show them again."""
+        chat = self._chat if self._chat is not None and self._chat.isVisible() else None
+        bubble = self._bubble if self._bubble is not None and self._bubble.isVisible() else None
+        if chat is not None:
+            chat.hide()
+        if bubble is not None:
+            bubble.hide()
+
+        def restore() -> None:
+            if chat is not None and self._chat is chat:
+                chat.show()
+                chat.raise_()
+            if bubble is not None and self._bubble is bubble:
+                response = getattr(self, "_reply_response", None)
+                if response is not None:
+                    # Replies that arrived during the guide were not drawn.
+                    self._render_reply_response(response)
+                else:
+                    bubble.show()
+
+        return restore
 
     def _privacy_review_request(
         self,

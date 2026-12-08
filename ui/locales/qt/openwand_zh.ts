@@ -6810,5 +6810,26 @@ OpenWand 将关闭以完成重置。之后重新打开即可从全新状态开�
     <message><source>OpenWand will now close. The uninstaller will remove only the listed OpenWand-owned files after all OpenWand processes exit. If cleanup cannot finish, details will be saved here:
 {path}</source><translation>OpenWand 现在将关闭。所有 OpenWand 进程退出后，卸载程序只会删除列出的 OpenWand 专用文件。如无法完成清理，详细信息将保存在此处：
 {path}</translation></message>
+    <message><source>OpenWand screen guide</source><translation>OpenWand 屏幕引导</translation></message>
+    <message><source>Cancel screen guide</source><translation>取消屏幕引导</translation></message>
+    <message><source>Looking for the next step…</source><translation>正在查找下一步…</translation></message>
+    <message><source>OpenWand couldn’t read this window.</source><translation>OpenWand 无法读取此窗口。</translation></message>
+    <message><source>Windows couldn’t read text in this window.</source><translation>Windows 无法读取此窗口中的文字。</translation></message>
+    <message><source>Privacy blocked sending this screen text.</source><translation>隐私设置阻止了发送此屏幕文字。</translation></message>
+    <message><source>Couldn’t find the next step.</source><translation>找不到下一步。</translation></message>
+    <message><source>The next control is covered.</source><translation>下一个控件被遮挡。</translation></message>
+    <message><source>Click {label}</source><translation>点击 {label}</translation></message>
+    <message><source>Previous</source><translation>上一步</translation></message>
+    <message><source>Next</source><translation>下一步</translation></message>
+    <message><source>Start screen guide?</source><translation>开始屏幕引导？</translation></message>
+    <message><source>OpenWand will guide you in {app}.</source><translation>OpenWand 将在 {app} 中为你引导。</translation></message>
+    <message><source>To find each step, OpenWand takes screenshots of this window and reads its text on this computer. You do every click. OpenWand never clicks for you.</source><translation>为了找到每一步，OpenWand 会截取此窗口的屏幕截图，并在这台电脑上读取其中的文字。每次点击都由你完成，OpenWand 绝不会替你点击。</translation></message>
+    <message><source>If OpenWand can't find a label itself, it may send this window's text to your AI model. Your privacy settings apply.</source><translation>如果 OpenWand 自己找不到某个标签，可能会把此窗口的文字发送给你的 AI 模型。你的隐私设置仍然适用。</translation></message>
+    <message><source>Never show me this again</source><translation>不再显示</translation></message>
+    <message><source>Paused. Go back to {app} to continue.</source><translation>已暂停。返回 {app} 以继续。</translation></message>
+    <message><source>the app</source><translation>该应用</translation></message>
+    <message><source>Warn me before a screen guide reads an app window</source><translation>在屏幕引导读取应用窗口前提醒我</translation></message>
+    <message><source>Screen guide warning</source><translation>屏幕引导提醒</translation></message>
+    <message><source>Before a screen guide starts, name the app it will read and explain that OpenWand takes screenshots of that window and may send its text to your AI model. Never show me this again in that warning turns this off.</source><translation>屏幕引导开始前，说明它将读取哪个应用，并说明 OpenWand 会截取该窗口的屏幕截图，且可能把其中的文字发送给你的 AI 模型。在该提醒中选择“不再显示”会关闭此选项。</translation></message>
   </context>
 </TS>
