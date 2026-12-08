@@ -6691,7 +6691,7 @@ class QtProtocolHost:
         guide.prepare()
         never_again = False
         if params.get("warn", True):
-            choice = ask_to_start(target.name or t("the app"), target.box(), target.restore)
+            choice = ask_to_start(target.name, target.box(), target.restore)
             if choice == CANCEL:
                 guide.release_later()
                 return {"status": "cancelled"}

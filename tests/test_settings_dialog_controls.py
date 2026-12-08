@@ -1420,12 +1420,16 @@ def test_app_tab_exposes_assistant_language_setting():
             "prompt-injection-warning",
             "protected-content",
             "advanced-model",
-            *(["screen-guide-warning"] if sys.platform == "win32" else []),
+            *(["screen-guide-permission"] if sys.platform == "win32" else []),
         }
         if sys.platform == "win32":
-            # The Windows screen guide's start warning; on by default.
-            assert "Warn me before a screen guide reads an app window" in checkboxes
-            assert "Never show me this again" in privacy_help["screen-guide-warning"].toolTip()
+            # The Windows screen guide's permission prompt; on by default.
+            assert "Ask before a screen guide sees an app window" in checkboxes
+            guide_help = privacy_help["screen-guide-permission"]
+            assert guide_help.text() == "Screen guide permission  ⓘ"
+            assert guide_help.accessibleName() == "Screen guide permission"
+            assert "Always allow" in guide_help.toolTip()
+            assert "never the picture" in guide_help.toolTip()
         else:
             assert "SCREEN_GUIDE_WARNING" not in dialog._fields
         assert privacy_help["mode"].accessibleName() == "Protection level"

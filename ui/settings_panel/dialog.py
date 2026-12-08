@@ -8889,15 +8889,15 @@ class SettingsDialog(QDialog):
         )
         if sys.platform == "win32":
             self._fields["SCREEN_GUIDE_WARNING"] = QCheckBox(
-                t("Warn me before a screen guide reads an app window")
+                t("Ask before a screen guide sees an app window")
             )
             screen_guide_help = _tooltip_label(
-                "Screen guide warning",
-                "Before a screen guide starts, name the app it will read and explain that OpenWand "
-                "takes screenshots of that window and may send its text to your AI model. "
-                "Never show me this again in that warning turns this off.",
+                "Screen guide permission",
+                "Before a screen guide starts, ask to see that app's window. OpenWand reads the "
+                "window's text on this computer and may send that text, never the picture, to your "
+                "AI model. Choosing Always allow in that prompt turns this off.",
             )
-            screen_guide_help.setProperty("privacyHelpKey", "screen-guide-warning")
+            screen_guide_help.setProperty("privacyHelpKey", "screen-guide-permission")
             self._fields["SCREEN_GUIDE_WARNING"].setToolTip(screen_guide_help.toolTip())
             privacy_form.addRow(screen_guide_help, self._fields["SCREEN_GUIDE_WARNING"])
         privacy_cv.addLayout(privacy_form)

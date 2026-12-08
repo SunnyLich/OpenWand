@@ -6209,7 +6209,7 @@ class FlowController:
         )
         result = result if isinstance(result, dict) else {}
         if result.get("never_again"):
-            # "Never show me this again" continues now and turns the warning off.
+            # "Always allow" continues now and turns the permission prompt off.
             config.set_screen_guide_warning(False)
         status = str(result.get("status") or "")
         if status not in {SCREEN_GUIDE_STARTED, SCREEN_GUIDE_CANCELLED}:

@@ -6821,15 +6821,18 @@ OpenWand 将关闭以完成重置。之后重新打开即可从全新状态开�
     <message><source>Click {label}</source><translation>点击 {label}</translation></message>
     <message><source>Previous</source><translation>上一步</translation></message>
     <message><source>Next</source><translation>下一步</translation></message>
-    <message><source>Start screen guide?</source><translation>开始屏幕引导？</translation></message>
-    <message><source>OpenWand will guide you in {app}.</source><translation>OpenWand 将在 {app} 中为你引导。</translation></message>
-    <message><source>To find each step, OpenWand takes screenshots of this window and reads its text on this computer. You do every click. OpenWand never clicks for you.</source><translation>为了找到每一步，OpenWand 会截取此窗口的屏幕截图，并在这台电脑上读取其中的文字。每次点击都由你完成，OpenWand 绝不会替你点击。</translation></message>
-    <message><source>If OpenWand can't find a label itself, it may send this window's text to your AI model. Your privacy settings apply.</source><translation>如果 OpenWand 自己找不到某个标签，可能会把此窗口的文字发送给你的 AI 模型。你的隐私设置仍然适用。</translation></message>
-    <message><source>Never show me this again</source><translation>不再显示</translation></message>
+    <message><source>Screen guide permission</source><translation>屏幕引导权限</translation></message>
+    <message><source>OpenWand wants to guide you in {app}</source><translation>OpenWand 想在 {app} 中引导你</translation></message>
+    <message><source>OpenWand wants to guide you in this app</source><translation>OpenWand 想在此应用中引导你</translation></message>
+    <message><source>See your {app} window while the guide is open</source><translation>在引导打开期间查看你的 {app} 窗口</translation></message>
+    <message><source>See this app's window while the guide is open</source><translation>在引导打开期间查看此应用的窗口</translation></message>
+    <message><source>OpenWand reads the window's text on this computer to find each button, and you do every click. If it can't find a button, it may send that text (never the picture) to your AI model.</source><translation>OpenWand 在这台电脑上读取窗口中的文字来找到每个按钮，每次点击都由你完成。如果找不到某个按钮，它可能会把这些文字（绝不包括画面）发送给你的 AI 模型。</translation></message>
+    <message><source>Don't allow</source><translation>不允许</translation></message>
+    <message><source>Allow this time</source><translation>本次允许</translation></message>
+    <message><source>Always allow</source><translation>始终允许</translation></message>
+    <message><source>Ask before a screen guide sees an app window</source><translation>在屏幕引导查看应用窗口前询问</translation></message>
+    <message><source>Before a screen guide starts, ask to see that app's window. OpenWand reads the window's text on this computer and may send that text, never the picture, to your AI model. Choosing Always allow in that prompt turns this off.</source><translation>屏幕引导开始前，先请求查看该应用窗口的权限。OpenWand 在这台电脑上读取窗口中的文字，并可能把这些文字（绝不包括画面）发送给你的 AI 模型。在该提示中选择“始终允许”会关闭此选项。</translation></message>
     <message><source>Paused. Go back to {app} to continue.</source><translation>已暂停。返回 {app} 以继续。</translation></message>
     <message><source>the app</source><translation>该应用</translation></message>
-    <message><source>Warn me before a screen guide reads an app window</source><translation>在屏幕引导读取应用窗口前提醒我</translation></message>
-    <message><source>Screen guide warning</source><translation>屏幕引导提醒</translation></message>
-    <message><source>Before a screen guide starts, name the app it will read and explain that OpenWand takes screenshots of that window and may send its text to your AI model. Never show me this again in that warning turns this off.</source><translation>屏幕引导开始前，说明它将读取哪个应用，并说明 OpenWand 会截取该窗口的屏幕截图，且可能把其中的文字发送给你的 AI 模型。在该提醒中选择“不再显示”会关闭此选项。</translation></message>
   </context>
 </TS>

@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QObject, QRectF, Qt, QTimer
+from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
@@ -38,7 +38,7 @@ _FLOATING = (
 _OCR_IDLE_MS = 120_000
 _VK_TAB, _VK_RETURN, _VK_MENU = 0x09, 0x0D, 0x12
 
-# The start warning's choices.
+# The permission prompt's choices: Don't allow, Allow this time, Always allow.
 CANCEL = "cancel"
 CONTINUE = "continue"
 NEVER = "never"
@@ -72,22 +72,50 @@ def click_area(label: Rect, control: Rect | None) -> Rect:
     return (label[0] - pad_x, label[1] - pad_y, label[2] + pad_x, label[3] + pad_y)
 
 
+def _eye_icon(color: QColor, size: int, ratio: float) -> QPixmap:
+    """A plain outlined eye for the permission row, drawn so no asset is needed."""
+    pixmap = QPixmap(max(1, round(size * ratio)), max(1, round(size * ratio)))
+    pixmap.setDevicePixelRatio(ratio)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(color, 1.6))
+    mid = size / 2
+    outline = QPainterPath()
+    outline.moveTo(1.5, mid)
+    outline.quadTo(mid, mid - size * 0.62, size - 1.5, mid)
+    outline.quadTo(mid, mid + size * 0.62, 1.5, mid)
+    painter.drawPath(outline)
+    painter.setBrush(color)
+    painter.drawEllipse(QPointF(mid, mid), size * 0.15, size * 0.15)
+    painter.end()
+    return pixmap
+
+
 class ScreenGuideWarning(QDialog):
-    """Ask before OpenWand reads an app window for a guide."""
+    """Ask permission, like a browser's camera prompt, before a guide sees an app window."""
 
     def __init__(self, app_name: str, on_continue: Callable[[], None] | None = None) -> None:
         super().__init__(None)
         self.choice = CANCEL
         self._on_continue = on_continue
         self.setObjectName("screenGuideWarning")
-        self.setWindowTitle(t("Start screen guide?"))
+        self.setWindowTitle(t("Screen guide permission"))
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
         self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
         self.setModal(True)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 16, 18, 14)
         layout.setSpacing(10)
-        heading = QLabel(t("OpenWand will guide you in {app}.").format(app=app_name))
+        # Whole sentences for an untitled window read better in every language
+        # than a generic name dropped into the titled ones.
+        if app_name:
+            heading_text = t("OpenWand wants to guide you in {app}").format(app=app_name)
+            permission_text = t("See your {app} window while the guide is open").format(app=app_name)
+        else:
+            heading_text = t("OpenWand wants to guide you in this app")
+            permission_text = t("See this app's window while the guide is open")
+        heading = QLabel(heading_text)
         heading.setObjectName("screenGuideWarningApp")
         heading.setTextFormat(Qt.TextFormat.PlainText)
         heading.setWordWrap(True)
@@ -95,25 +123,36 @@ class ScreenGuideWarning(QDialog):
         font.setBold(True)
         heading.setFont(font)
         layout.addWidget(heading)
-        for text in (
-            t(
-                "To find each step, OpenWand takes screenshots of this window and reads its text "
-                "on this computer. You do every click. OpenWand never clicks for you."
-            ),
-            t(
-                "If OpenWand can't find a label itself, it may send this window's text to your AI model. "
-                "Your privacy settings apply."
-            ),
-        ):
-            label = QLabel(text)
-            label.setTextFormat(Qt.TextFormat.PlainText)
-            label.setWordWrap(True)
-            layout.addWidget(label)
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        icon = QLabel()
+        icon.setObjectName("screenGuideWarningIcon")
+        icon.setFixedSize(20, 20)
+        icon.setPixmap(_eye_icon(icon.palette().windowText().color(), 20, self.devicePixelRatioF()))
+        permission = QLabel(permission_text)
+        permission.setObjectName("screenGuideWarningPermission")
+        permission.setTextFormat(Qt.TextFormat.PlainText)
+        permission.setWordWrap(True)
+        # Keep the text on the icon's line even when the label is given spare height.
+        permission.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        permission.setMinimumHeight(icon.height())
+        row.addWidget(icon, 0, Qt.AlignmentFlag.AlignTop)
+        row.addWidget(permission, 1)
+        layout.addLayout(row)
+        detail = QLabel(t(
+            "OpenWand reads the window's text on this computer to find each button, and you do every click. "
+            "If it can't find a button, it may send that text (never the picture) to your AI model."
+        ))
+        detail.setObjectName("screenGuideWarningDetail")
+        detail.setTextFormat(Qt.TextFormat.PlainText)
+        detail.setWordWrap(True)
+        layout.addWidget(detail)
         buttons = QHBoxLayout()
         buttons.addStretch()
-        self.cancel_button = QPushButton(t("Cancel"))
-        self.continue_button = QPushButton(t("Continue"))
-        self.never_button = QPushButton(t("Never show me this again"))
+        # The choices keep their meanings: Cancel, Continue, and continue without asking again.
+        self.cancel_button = QPushButton(t("Don't allow"))
+        self.continue_button = QPushButton(t("Allow this time"))
+        self.never_button = QPushButton(t("Always allow"))
         for button, choice in (
             (self.cancel_button, CANCEL),
             (self.continue_button, CONTINUE),
@@ -165,7 +204,10 @@ class ScreenGuideWarning(QDialog):
 
 
 def ask_to_start(app_name: str, box: Rect | None, on_continue: Callable[[], None] | None) -> str:
-    """Show the start warning and return CANCEL, CONTINUE or NEVER."""
+    """Show the permission prompt and return CANCEL (Don't allow), CONTINUE (Allow this time) or NEVER (Always allow).
+
+    An empty ``app_name`` means the window has no title.
+    """
     dialog = ScreenGuideWarning(app_name, on_continue)
     dialog.place_over(box)
     dialog.show()

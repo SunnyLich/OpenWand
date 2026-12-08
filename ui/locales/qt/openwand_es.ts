@@ -6821,15 +6821,18 @@ OpenWand se cerrará para completar el restablecimiento. Ábrelo de nuevo para e
     <message><source>Click {label}</source><translation>Haz clic en {label}</translation></message>
     <message><source>Previous</source><translation>Anterior</translation></message>
     <message><source>Next</source><translation>Siguiente</translation></message>
-    <message><source>Start screen guide?</source><translation>¿Iniciar la guía en pantalla?</translation></message>
-    <message><source>OpenWand will guide you in {app}.</source><translation>OpenWand te guiará en {app}.</translation></message>
-    <message><source>To find each step, OpenWand takes screenshots of this window and reads its text on this computer. You do every click. OpenWand never clicks for you.</source><translation>Para encontrar cada paso, OpenWand toma capturas de esta ventana y lee su texto en este equipo. Tú haces cada clic. OpenWand nunca hace clic por ti.</translation></message>
-    <message><source>If OpenWand can't find a label itself, it may send this window's text to your AI model. Your privacy settings apply.</source><translation>Si OpenWand no encuentra una etiqueta por sí mismo, puede enviar el texto de esta ventana a tu modelo de IA. Se aplican tus ajustes de privacidad.</translation></message>
-    <message><source>Never show me this again</source><translation>No volver a mostrar</translation></message>
+    <message><source>Screen guide permission</source><translation>Permiso de la guía en pantalla</translation></message>
+    <message><source>OpenWand wants to guide you in {app}</source><translation>OpenWand quiere guiarte en {app}</translation></message>
+    <message><source>OpenWand wants to guide you in this app</source><translation>OpenWand quiere guiarte en esta aplicación</translation></message>
+    <message><source>See your {app} window while the guide is open</source><translation>Ver tu ventana de {app} mientras la guía esté abierta</translation></message>
+    <message><source>See this app's window while the guide is open</source><translation>Ver la ventana de esta aplicación mientras la guía esté abierta</translation></message>
+    <message><source>OpenWand reads the window's text on this computer to find each button, and you do every click. If it can't find a button, it may send that text (never the picture) to your AI model.</source><translation>OpenWand lee el texto de la ventana en este equipo para encontrar cada botón, y tú haces cada clic. Si no encuentra un botón, puede enviar ese texto (nunca la imagen) a tu modelo de IA.</translation></message>
+    <message><source>Don't allow</source><translation>No permitir</translation></message>
+    <message><source>Allow this time</source><translation>Permitir esta vez</translation></message>
+    <message><source>Always allow</source><translation>Permitir siempre</translation></message>
+    <message><source>Ask before a screen guide sees an app window</source><translation>Preguntar antes de que una guía en pantalla vea la ventana de una aplicación</translation></message>
+    <message><source>Before a screen guide starts, ask to see that app's window. OpenWand reads the window's text on this computer and may send that text, never the picture, to your AI model. Choosing Always allow in that prompt turns this off.</source><translation>Antes de que empiece una guía en pantalla, pide permiso para ver la ventana de esa aplicación. OpenWand lee el texto de la ventana en este equipo y puede enviar ese texto, nunca la imagen, a tu modelo de IA. Elegir Permitir siempre en ese aviso desactiva esta opción.</translation></message>
     <message><source>Paused. Go back to {app} to continue.</source><translation>En pausa. Vuelve a {app} para continuar.</translation></message>
     <message><source>the app</source><translation>la aplicación</translation></message>
-    <message><source>Warn me before a screen guide reads an app window</source><translation>Avisarme antes de que una guía en pantalla lea la ventana de una aplicación</translation></message>
-    <message><source>Screen guide warning</source><translation>Aviso de la guía en pantalla</translation></message>
-    <message><source>Before a screen guide starts, name the app it will read and explain that OpenWand takes screenshots of that window and may send its text to your AI model. Never show me this again in that warning turns this off.</source><translation>Antes de que empiece una guía en pantalla, indica qué aplicación leerá y explica que OpenWand toma capturas de esa ventana y puede enviar su texto a tu modelo de IA. Elegir No volver a mostrar en ese aviso desactiva esta opción.</translation></message>
   </context>
 </TS>

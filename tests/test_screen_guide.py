@@ -230,7 +230,7 @@ def qt_app():
     ("continue_button", "continue", True),
     ("never_button", "never", True),
 ])
-def test_warning_names_the_app_and_returns_each_choice(qt_app, button, choice, continued):
+def test_permission_prompt_names_the_app_and_returns_each_choice(qt_app, button, choice, continued):
     from PySide6.QtWidgets import QLabel
 
     from ui.screen_guide import ScreenGuideWarning
@@ -238,13 +238,21 @@ def test_warning_names_the_app_and_returns_each_choice(qt_app, button, choice, c
     resumed = []
     dialog = ScreenGuideWarning("Untitled - Notepad", lambda: resumed.append(True))
     try:
-        assert dialog.windowTitle() == "Start screen guide?"
-        texts = [label.text() for label in dialog.findChildren(QLabel)]
-        assert "OpenWand will guide you in Untitled - Notepad." in texts
-        assert any("takes screenshots of this window" in text for text in texts)
-        assert any("may send this window's text to your AI model" in text for text in texts)
-        assert [dialog.cancel_button.accessibleName(), dialog.continue_button.accessibleName(),
-                dialog.never_button.accessibleName()] == ["Cancel", "Continue", "Never show me this again"]
+        assert dialog.objectName() == "screenGuideWarning"
+        assert dialog.windowTitle() == "Screen guide permission"
+        labels = {label.objectName(): label for label in dialog.findChildren(QLabel)}
+        assert labels["screenGuideWarningApp"].text() == "OpenWand wants to guide you in Untitled - Notepad"
+        assert labels["screenGuideWarningPermission"].text() == (
+            "See your Untitled - Notepad window while the guide is open"
+        )
+        assert not labels["screenGuideWarningIcon"].pixmap().isNull()
+        assert labels["screenGuideWarningDetail"].text() == (
+            "OpenWand reads the window's text on this computer to find each button, and you do every click. "
+            "If it can't find a button, it may send that text (never the picture) to your AI model."
+        )
+        buttons = [dialog.cancel_button, dialog.continue_button, dialog.never_button]
+        assert [button.text() for button in buttons] == ["Don't allow", "Allow this time", "Always allow"]
+        assert [button.accessibleName() for button in buttons] == ["Don't allow", "Allow this time", "Always allow"]
         assert dialog.continue_button.isDefault()
 
         getattr(dialog, button).click()
@@ -257,15 +265,37 @@ def test_warning_names_the_app_and_returns_each_choice(qt_app, button, choice, c
 
 
 @windows_qt
-def test_closing_the_warning_cancels(qt_app):
+def test_permission_prompt_for_an_untitled_window_uses_whole_sentences(qt_app):
+    from PySide6.QtWidgets import QLabel
+
     from ui.screen_guide import ScreenGuideWarning
 
-    dialog = ScreenGuideWarning("Settings")
+    dialog = ScreenGuideWarning("")
     try:
-        dialog.reject()
-        assert dialog.choice == "cancel"
+        labels = {label.objectName(): label.text() for label in dialog.findChildren(QLabel)}
+        assert labels["screenGuideWarningApp"] == "OpenWand wants to guide you in this app"
+        assert labels["screenGuideWarningPermission"] == "See this app's window while the guide is open"
     finally:
         dialog.deleteLater()
+
+
+@windows_qt
+def test_closing_the_permission_prompt_does_not_allow(qt_app):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from ui.screen_guide import ScreenGuideWarning
+
+    resumed = []
+    for close in (lambda dialog: dialog.reject(), lambda dialog: QTest.keyClick(dialog, Qt.Key.Key_Escape)):
+        dialog = ScreenGuideWarning("Settings", lambda: resumed.append(True))
+        try:
+            dialog.choice = "unset"
+            close(dialog)
+            assert dialog.choice == "cancel"
+        finally:
+            dialog.deleteLater()
+    assert resumed == []
 
 
 @windows_qt
