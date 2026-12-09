@@ -6837,6 +6837,8 @@ OpenWand 將關閉以完成重設。之後重新開啟即可從全新狀態開�
     <message><source>Ask before a screen guide sees an app window</source><translation>在螢幕引導檢視應用程式視窗前詢問</translation></message>
     <message><source>Before a screen guide starts, ask to see that app's window. OpenWand reads the window's text on this computer and may send that text, never the picture, to your AI model. Choosing Always allow in that prompt turns this off.</source><translation>螢幕引導開始前，先請求檢視該應用程式視窗的權限。OpenWand 在這台電腦上讀取視窗中的文字，並可能把這些文字（絕不包括畫面）傳送給你的 AI 模型。在該提示中選擇「一律允許」會關閉此選項。</translation></message>
     <message><source>Paused. Go back to {app} to continue.</source><translation>已暫停。返回 {app} 以繼續。</translation></message>
+    <message><source>Click the {app} window or its taskbar button to start.</source><translation>點選 {app} 視窗或它在工作列上的按鈕即可開始。</translation></message>
+    <message><source>Click this app's window or its taskbar button to start.</source><translation>點選此應用程式的視窗或它在工作列上的按鈕即可開始。</translation></message>
     <message><source>the app</source><translation>該應用程式</translation></message>
   </context>
 </TS>

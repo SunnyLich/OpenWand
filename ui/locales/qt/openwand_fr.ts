@@ -6833,6 +6833,8 @@ OpenWand se fermera pour terminer la réinitialisation. Rouvrez-le ensuite pour 
     <message><source>Ask before a screen guide sees an app window</source><translation>Demander avant qu'un guide à l'écran voie la fenêtre d'une application</translation></message>
     <message><source>Before a screen guide starts, ask to see that app's window. OpenWand reads the window's text on this computer and may send that text, never the picture, to your AI model. Choosing Always allow in that prompt turns this off.</source><translation>Avant le début d'un guide à l'écran, demande l'autorisation de voir la fenêtre de cette application. OpenWand lit le texte de la fenêtre sur cet ordinateur et peut envoyer ce texte, jamais l'image, à votre modèle d'IA. Choisir Toujours autoriser dans cette invite désactive cette option.</translation></message>
     <message><source>Paused. Go back to {app} to continue.</source><translation>En pause. Revenez dans {app} pour continuer.</translation></message>
+    <message><source>Click the {app} window or its taskbar button to start.</source><translation>Cliquez sur la fenêtre {app} ou sur son bouton dans la barre des tâches pour commencer.</translation></message>
+    <message><source>Click this app's window or its taskbar button to start.</source><translation>Cliquez sur la fenêtre de cette application ou sur son bouton dans la barre des tâches pour commencer.</translation></message>
     <message><source>the app</source><translation>l'application</translation></message>
   </context>
 </TS>

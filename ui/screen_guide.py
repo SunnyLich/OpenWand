@@ -36,6 +36,8 @@ _FLOATING = (
 )
 # Close the OCR process when no guide has run for this long.
 _OCR_IDLE_MS = 120_000
+# How long Windows gets to activate the app after Chat hides before the guide asks for a click.
+_FOCUS_GRACE_MS = 200
 _VK_TAB, _VK_RETURN, _VK_MENU = 0x09, 0x0D, 0x12
 
 # The permission prompt's choices: Don't allow, Allow this time, Always allow.
@@ -95,10 +97,9 @@ def _eye_icon(color: QColor, size: int, ratio: float) -> QPixmap:
 class ScreenGuideWarning(QDialog):
     """Ask permission, like a browser's camera prompt, before a guide sees an app window."""
 
-    def __init__(self, app_name: str, on_continue: Callable[[], None] | None = None) -> None:
+    def __init__(self, app_name: str) -> None:
         super().__init__(None)
         self.choice = CANCEL
-        self._on_continue = on_continue
         self.setObjectName("screenGuideWarning")
         self.setWindowTitle(t("Screen guide permission"))
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
@@ -172,12 +173,8 @@ class ScreenGuideWarning(QDialog):
         if choice == CANCEL:
             self.reject()
             return
-        if self._on_continue is not None:
-            # Hand the foreground back to the app while this dialog still owns it.
-            try:
-                self._on_continue()
-            except Exception:
-                log.debug("Screen guide could not bring the app back to the front", exc_info=True)
+        # OpenWand does not pull the app to the front: the guide starts by
+        # asking the user to click it when it is not already active.
         self.accept()
 
     def reject(self) -> None:
@@ -203,12 +200,12 @@ class ScreenGuideWarning(QDialog):
         self.move(x, y)
 
 
-def ask_to_start(app_name: str, box: Rect | None, on_continue: Callable[[], None] | None) -> str:
+def ask_to_start(app_name: str, box: Rect | None) -> str:
     """Show the permission prompt and return CANCEL (Don't allow), CONTINUE (Allow this time) or NEVER (Always allow).
 
     An empty ``app_name`` means the window has no title.
     """
-    dialog = ScreenGuideWarning(app_name, on_continue)
+    dialog = ScreenGuideWarning(app_name)
     dialog.place_over(box)
     dialog.show()
     dialog.raise_()
@@ -340,6 +337,8 @@ class ScreenGuide(QObject):
         self.pressed_dock = False
         self.reviewing = False
         self.paused = False
+        # The built-in first step that asks the user to click the app.
+        self.focus_step = False
         self.app_name = ""
         self.restore_prompt: Callable[[], None] | None = None
         self._prewarm = None
@@ -361,24 +360,29 @@ class ScreenGuide(QObject):
 
     @staticmethod
     def target_for(hwnd: int) -> WindowTarget | None:
-        """Return the app to guide if it is still in front, or OpenWand is."""
+        """Return the app to guide while its window still exists.
+
+        It need not be in front: the guide's first step asks the user to click it.
+        """
         try:
             target = WindowTarget(hwnd)
         except (ValueError, OSError):
             return None
-        if target.surface() is None and not target.own_foreground():
-            return None
-        return target
+        return target if target.alive() else None
 
     def start(self, target: WindowTarget, plan: object, hide_prompt: Callable[[], Callable[[], None] | None]) -> bool:
+        """Start guiding; never pull the app to the front.
+
+        When the app is already active (the hotkey was pressed in it, or
+        Windows activated it when Chat hid) the plan's first step comes next.
+        Otherwise the dock first asks the user to click the app, and nothing is
+        captured until they do.
+        """
         steps = read_plan(plan)
         if not steps or not target.alive():
             return False
-        if target.surface() is None and not target.own_foreground():
-            return False
         earlier, self.restore_prompt = self.restore_prompt, None
         self.stop(restore=False)
-        target.restore()
         hidden = hide_prompt()
         # A guide that replaces another keeps the first one's way back to Chat.
         self.restore_prompt = earlier or hidden
@@ -396,8 +400,26 @@ class ScreenGuide(QObject):
         self.down, _ = target.mouse()
         self.down_since = time.monotonic()
         self.timer.start()
-        self._scan()
+        if target.surface() is not None:
+            self._scan()
+        else:
+            # Windows may still be activating the app after Chat hid; give it a
+            # moment before asking the user to click it.
+            self.paused = True
+            self.focus_step = True
+            QTimer.singleShot(_FOCUS_GRACE_MS, lambda: self._ask_for_focus(target))
         return True
+
+    def _ask_for_focus(self, target: WindowTarget) -> None:
+        """Show the built-in first step: click the app. It is not one of the plan's steps."""
+        if target is not self.target or not self.focus_step or not self.paused:
+            return
+        if self.app_name:
+            text = t("Click the {app} window or its taskbar button to start.").format(app=self.app_name)
+        else:
+            text = t("Click this app's window or its taskbar button to start.")
+        self.next.hide()
+        self._show_status(text)
 
     def _discard_capture(self) -> None:
         self.capture_timer.stop()
@@ -427,6 +449,8 @@ class ScreenGuide(QObject):
         self.other_down = False
         self.reviewing = False
         self.paused = False
+        self.focus_step = False
+        self.next.show()
         self.seen = None
         self.dock.hide()
         if running:
@@ -694,7 +718,10 @@ class ScreenGuide(QObject):
                 self._pause()
             return
         if self.paused:
+            # The app is active again, or for the first time: carry on with the plan.
             self.paused = False
+            self.focus_step = False
+            self.next.show()
             self._scan()
             return
         keys = target.secondary_down() or any(target.key_down(code) for code in (_VK_TAB, _VK_RETURN, _VK_MENU, 0x1B))

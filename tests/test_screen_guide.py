@@ -225,18 +225,17 @@ def qt_app():
 
 
 @windows_qt
-@pytest.mark.parametrize(("button", "choice", "continued"), [
-    ("cancel_button", "cancel", False),
-    ("continue_button", "continue", True),
-    ("never_button", "never", True),
+@pytest.mark.parametrize(("button", "choice"), [
+    ("cancel_button", "cancel"),
+    ("continue_button", "continue"),
+    ("never_button", "never"),
 ])
-def test_permission_prompt_names_the_app_and_returns_each_choice(qt_app, button, choice, continued):
+def test_permission_prompt_names_the_app_and_returns_each_choice(qt_app, button, choice):
     from PySide6.QtWidgets import QLabel
 
     from ui.screen_guide import ScreenGuideWarning
 
-    resumed = []
-    dialog = ScreenGuideWarning("Untitled - Notepad", lambda: resumed.append(True))
+    dialog = ScreenGuideWarning("Untitled - Notepad")
     try:
         assert dialog.objectName() == "screenGuideWarning"
         assert dialog.windowTitle() == "Screen guide permission"
@@ -258,8 +257,6 @@ def test_permission_prompt_names_the_app_and_returns_each_choice(qt_app, button,
         getattr(dialog, button).click()
 
         assert dialog.choice == choice
-        # The app comes back to the front before the warning closes.
-        assert resumed == ([True] if continued else [])
     finally:
         dialog.deleteLater()
 
@@ -286,16 +283,125 @@ def test_closing_the_permission_prompt_does_not_allow(qt_app):
 
     from ui.screen_guide import ScreenGuideWarning
 
-    resumed = []
     for close in (lambda dialog: dialog.reject(), lambda dialog: QTest.keyClick(dialog, Qt.Key.Key_Escape)):
-        dialog = ScreenGuideWarning("Settings", lambda: resumed.append(True))
+        dialog = ScreenGuideWarning("Settings")
         try:
             dialog.choice = "unset"
             close(dialog)
             assert dialog.choice == "cancel"
         finally:
             dialog.deleteLater()
-    assert resumed == []
+
+
+class _FakeTarget:
+    """An app window the test switches between active and not active."""
+
+    def __init__(self, name="Untitled - Notepad", *, active=False):
+        self.name = name
+        self.active = active
+        self.restored = 0
+
+    def alive(self):
+        return True
+
+    def box(self):
+        return (100, 100, 700, 500)
+
+    def surface(self):
+        from core.platform.windows_screen_guide import Surface
+
+        return Surface(1, self.box(), False) if self.active else None
+
+    def restore(self):
+        self.restored += 1
+
+    def own_foreground(self):
+        return False
+
+    def mouse(self):
+        return False, (0, 0)
+
+    def secondary_down(self):
+        return False
+
+    def key_down(self, _code):
+        return False
+
+
+@pytest.fixture
+def guide(qt_app):
+    from ui.screen_guide import ScreenGuide
+
+    guide = ScreenGuide(lambda *_args: None)
+    guide.clicks.start = lambda: False
+    # No real captures: the tests only follow the guide's own state.
+    guide.capture_timer.timeout.disconnect()
+    shown: list[str] = []
+    show_status = guide._show_status
+
+    def record(status, box=None):
+        shown.append(status)
+        show_status(status, box)
+
+    guide._show_status = record
+    guide.shown = shown
+    yield guide
+    guide.close()
+
+
+@windows_qt
+def test_guide_starts_with_the_plan_when_the_app_is_already_active(guide):
+    target = _FakeTarget(active=True)
+
+    assert guide.start(target, PLAN, lambda: None)
+
+    assert target.restored == 0
+    assert guide.shown == ["Looking for the next step…"]
+    assert not guide.focus_step and guide.step == 0
+
+
+@windows_qt
+@pytest.mark.parametrize(("name", "text"), [
+    ("Untitled - Notepad", "Click the Untitled - Notepad window or its taskbar button to start."),
+    ("", "Click this app's window or its taskbar button to start."),
+])
+def test_guide_asks_for_a_click_instead_of_pulling_the_app_forward(guide, name, text):
+    from PySide6.QtTest import QTest
+
+    target = _FakeTarget(name, active=False)
+
+    assert guide.start(target, PLAN, lambda: None)
+    QTest.qWait(300)
+
+    assert target.restored == 0
+    assert guide.status.text() == text and guide.status.accessibleName() == text
+    assert guide.next.isHidden() and not guide.previous.isEnabled()
+    # Nothing is read until the app is active.
+    assert not guide.capture_timer.isActive() and guide.pending is None
+
+    target.active = True
+    guide._tick()
+
+    assert guide.status.text() == "Looking for the next step…"
+    assert not guide.next.isHidden()
+    # The click step is not one of the plan's steps.
+    assert guide.step == 0 and not guide.focus_step and not guide.paused
+
+
+@windows_qt
+def test_guide_skips_the_click_step_when_windows_activates_the_app(guide):
+    from PySide6.QtTest import QTest
+
+    target = _FakeTarget(active=False)
+
+    assert guide.start(target, PLAN, lambda: None)
+    # Windows activates the app right after Chat hides.
+    target.active = True
+    QTest.qWait(300)
+
+    assert not any("taskbar button" in text for text in guide.shown)
+    assert guide.status.text() == "Looking for the next step…"
+    assert target.restored == 0
 
 
 @windows_qt

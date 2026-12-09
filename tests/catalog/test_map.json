@@ -2787,7 +2787,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 50
+      "node_count": 54
     },
     {
       "path": "tests/test_screenshot_capability.py",
