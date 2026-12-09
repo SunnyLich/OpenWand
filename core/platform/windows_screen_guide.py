@@ -315,16 +315,6 @@ class WindowTarget:
         pid, _ = _pid_and_thread(self.user, hwnd)
         return pid == self.pid and self.user.GetAncestor(hwnd, _GA_ROOTOWNER) == self.root
 
-    def own_foreground(self) -> bool:
-        return _pid_and_thread(self.user, int(self.user.GetForegroundWindow() or 0))[0] == os.getpid()
-
-    def restore(self) -> None:
-        """Bring the app back in front while OpenWand still may set the foreground."""
-        if self.user.IsIconic(wintypes.HWND(self.root)):
-            self.user.ShowWindow(wintypes.HWND(self.root), 9)  # SW_RESTORE
-        if self.own_foreground():
-            self.user.SetForegroundWindow(wintypes.HWND(self.root))
-
     def surface(self) -> Surface | None:
         hwnd = int(self.user.GetForegroundWindow() or 0)
         if not self.belongs(hwnd):

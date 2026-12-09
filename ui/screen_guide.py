@@ -667,17 +667,30 @@ class ScreenGuide(QObject):
         self.dock.hide()
         return True
 
-    def end_review(self) -> bool:
+    def end_review(self, *, cancelled: bool = False) -> bool:
+        """Carry on after a privacy review without pulling the app forward.
+
+        True when the app is still in front on the window that was read, so the
+        reviewed text may be sent. Otherwise the guide pauses until the user goes
+        back to the app (or rescans a different window). It ends when the review
+        was cancelled or the app window is gone.
+        """
         self.reviewing = False
-        if self.target is None:
+        target = self.target
+        if target is None:
             return False
-        self.target.restore()
-        current = self.target.surface()
-        if current is None:
+        if cancelled or not target.alive():
+            if cancelled:
+                # The review's own answer tells the brain; ending needs no second cancel.
+                self.request_id = None
             self.stop()
             return False
-        self.down, _ = self.target.mouse()
+        self.down, _ = target.mouse()
         self.clicks.drain()
+        current = target.surface()
+        if current is None:
+            self._pause()
+            return False
         if current != self.surface:
             self._scan()
             return False

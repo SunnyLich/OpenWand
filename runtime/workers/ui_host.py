@@ -6672,10 +6672,12 @@ class QtProtocolHost:
             token = str(params.get("token") or "")
             if not guide.begin_review(token):
                 return {"decision": "cancel"}
+            result: Any = None
             try:
                 result = self._privacy_review_request(**{key: value for key, value in params.items() if key != "token"})
             finally:
-                resumed = guide.end_review()
+                # "Cancel send" ends the guide, whichever window is in front once the review closes.
+                resumed = guide.end_review(cancelled=isinstance(result, dict) and not result.get("approved"))
             return result if resumed else {"decision": "cancel"}
         return {}
 

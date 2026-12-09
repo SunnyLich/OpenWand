@@ -294,16 +294,19 @@ def test_closing_the_permission_prompt_does_not_allow(qt_app):
 
 
 class _FakeTarget:
-    """An app window the test switches between active and not active."""
+    """An app window the test switches between active and not active.
+
+    It has no way to be brought forward: the guide never pulls the app in front.
+    """
 
     def __init__(self, name="Untitled - Notepad", *, active=False, blocked=False):
         self.name = name
         self.active = active
         self.blocked = blocked
-        self.restored = 0
+        self.closed = False
 
     def alive(self):
-        return True
+        return not self.closed
 
     def box(self):
         return (100, 100, 700, 500)
@@ -312,12 +315,6 @@ class _FakeTarget:
         from core.platform.windows_screen_guide import Surface
 
         return Surface(1, self.box(), False) if self.active else None
-
-    def restore(self):
-        self.restored += 1
-
-    def own_foreground(self):
-        return False
 
     def mouse(self):
         return False, (0, 0)
@@ -362,7 +359,6 @@ def test_guide_starts_with_the_plan_when_the_app_is_already_active(guide):
 
     assert guide.start(target, PLAN, lambda: None)
 
-    assert target.restored == 0
     assert guide.shown == ["Looking for the next step…"]
     assert not guide.focus_step and guide.step == 0
 
@@ -380,7 +376,6 @@ def test_guide_asks_for_a_click_instead_of_pulling_the_app_forward(guide, name, 
     assert guide.start(target, PLAN, lambda: None)
     QTest.qWait(300)
 
-    assert target.restored == 0
     assert guide.status.text() == text and guide.status.accessibleName() == text
     assert guide.next.isHidden() and not guide.previous.isEnabled()
     # Nothing is read until the app is active.
@@ -408,7 +403,102 @@ def test_guide_skips_the_click_step_when_windows_activates_the_app(guide):
 
     assert not any("taskbar button" in text for text in guide.shown)
     assert guide.status.text() == "Looking for the next step…"
-    assert target.restored == 0
+
+
+def _in_review(guide, target):
+    """Start a guide on an active app and open a privacy review for its current capture."""
+    assert guide.start(target, PLAN, lambda: None)
+    guide.capture_timer.stop()
+    guide.token = "capture-1"
+    assert guide.begin_review("capture-1")
+    assert guide.dock.isHidden()
+
+
+@windows_qt
+def test_after_a_review_the_guide_carries_on_when_the_app_is_still_active(guide):
+    target = _FakeTarget(active=True)
+    _in_review(guide, target)
+
+    assert guide.end_review() is True
+
+    assert guide.target is target and not guide.paused
+    assert guide.status.text() == "Looking for the next step…"
+    assert guide.token == "capture-1"  # the reviewed text may still be sent
+
+
+@windows_qt
+def test_after_a_review_the_guide_pauses_instead_of_pulling_the_app_forward(guide):
+    target = _FakeTarget(active=True)
+    _in_review(guide, target)
+    # Closing the review dialog left another window in front.
+    target.active = False
+
+    assert guide.end_review() is False
+
+    assert guide.target is target and guide.paused
+    assert guide.status.text() == "Paused. Go back to Untitled - Notepad to continue."
+    assert guide.token == "" and not guide.capture_timer.isActive()
+
+    target.active = True
+    guide._tick()
+
+    assert not guide.paused and guide.capture_timer.isActive()
+    assert guide.status.text() == "Looking for the next step…"
+
+
+@windows_qt
+def test_after_a_review_the_guide_ends_when_the_app_window_is_gone(guide):
+    target = _FakeTarget(active=True)
+    _in_review(guide, target)
+    target.active = False
+    target.closed = True
+
+    assert guide.end_review() is False
+
+    assert guide.target is None
+
+
+@windows_qt
+@pytest.mark.parametrize("active", [True, False], ids=["app-active", "app-not-active"])
+def test_a_cancelled_review_ends_the_guide_whichever_window_is_in_front(guide, active):
+    target = _FakeTarget(active=True)
+    _in_review(guide, target)
+    target.active = active
+    sent: list[tuple] = []
+    guide.emit = lambda *args: sent.append(args)
+
+    assert guide.end_review(cancelled=True) is False
+
+    assert guide.target is None
+    assert not any(name == "ui.screen_guide.cancel" for name, *_ in sent)
+
+
+@windows_qt
+@pytest.mark.parametrize(("answer", "active", "returned", "ended"), [
+    ({"approved": True, "decision": "redacted"}, True, {"approved": True, "decision": "redacted"}, False),
+    ({"approved": True, "decision": "redacted"}, False, {"decision": "cancel"}, False),
+    ({"approved": False, "decision": "cancel"}, True, {"decision": "cancel"}, True),
+    ({"approved": False, "decision": "cancel"}, False, {"decision": "cancel"}, True),
+], ids=["send-active", "send-not-active", "cancel-active", "cancel-not-active"])
+def test_ui_host_review_answers_and_ends_or_pauses_the_guide(guide, answer, active, returned, ended):
+    import types
+
+    from runtime.workers.ui_host import QtProtocolHost
+
+    target = _FakeTarget(active=True)
+    _in_review(guide, target)
+    guide.reviewing = False  # the host opens the review itself
+    target.active = True
+
+    def review(**_params):
+        target.active = active  # where the foreground is once the review dialog closes
+        return dict(answer)
+
+    host = types.SimpleNamespace(_screen_guide=guide, _privacy_review_request=review)
+
+    assert QtProtocolHost._screen_guide_request(host, "review", {"token": "capture-1"}) == returned
+    assert (guide.target is None) is ended
+    assert guide.paused is (not ended and not active)
 
 
 @windows_qt
