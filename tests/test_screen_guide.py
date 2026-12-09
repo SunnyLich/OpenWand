@@ -296,9 +296,10 @@ def test_closing_the_permission_prompt_does_not_allow(qt_app):
 class _FakeTarget:
     """An app window the test switches between active and not active."""
 
-    def __init__(self, name="Untitled - Notepad", *, active=False):
+    def __init__(self, name="Untitled - Notepad", *, active=False, blocked=False):
         self.name = name
         self.active = active
+        self.blocked = blocked
         self.restored = 0
 
     def alive(self):
@@ -326,6 +327,12 @@ class _FakeTarget:
 
     def key_down(self, _code):
         return False
+
+    def capture_blocked(self, _surface):
+        return self.blocked
+
+    def covered_areas(self, _surface):
+        return []
 
 
 @pytest.fixture
@@ -418,6 +425,55 @@ def test_not_found_mentions_a_covering_window_only_when_one_was_blanked(guide, c
     guide.result("scan", {"row": None, "step": 0})
 
     assert guide.status.text() == status
+
+
+def _capture_once(guide, target):
+    """What the capture timer would do: read the window and let the text reader finish."""
+    guide.capture_timer.stop()
+    guide._read_pixels(target, guide.surface)
+    if guide.pending is not None:
+        guide.pending[1].result(timeout=5)
+        guide._poll_ocr()
+    return guide.status.text(), guide.capture_timer.isActive()
+
+
+@windows_qt
+@pytest.mark.parametrize(("name", "status"), [
+    ("Untitled - Notepad", "Untitled - Notepad doesn't allow OpenWand to read its window."),
+    ("", "This app doesn't allow OpenWand to read its window."),
+])
+def test_blocked_only_when_the_apps_display_affinity_says_so(guide, monkeypatch, name, status):
+    import ui.screen_guide as module
+
+    target = _FakeTarget(name, active=True, blocked=True)
+    guide.start(target, PLAN, lambda: None)
+
+    def grab(*_args):
+        raise AssertionError("a window that excludes itself from capture is not captured")
+
+    monkeypatch.setattr(module, "grab", grab)
+
+    assert _capture_once(guide, target) == (status, False)
+
+
+@windows_qt
+@pytest.mark.parametrize("pixel", [b"\x00\x00\x00\xff", b"\xff\xff\xff\xff"], ids=["black", "white"])
+def test_blank_pictures_are_retried_for_about_two_seconds_then_not_found(guide, monkeypatch, pixel):
+    import ui.screen_guide as module
+    from core.platform.windows_screen_guide import Frame
+
+    target = _FakeTarget(active=True)
+    guide.start(target, PLAN, lambda: None)
+    blank = Frame(pixel * 64, (8, 8), (100, 100), (1.0, 1.0))
+    monkeypatch.setattr(module, "grab", lambda _surface, _covered=(): blank)
+    monkeypatch.setattr(guide.ocr, "recognize", lambda _frame, english=True: [])
+
+    results = [_capture_once(guide, target) for _ in range(module._EMPTY_RETRIES + 1)]
+
+    assert results[:-1] == [("Looking for the next step…", True)] * module._EMPTY_RETRIES
+    assert module._EMPTY_RETRIES * module._EMPTY_RETRY_MS == 2000
+    assert results[-1] == ("Couldn’t find the next step.", False)
+    assert not any("allow OpenWand" in text for text, _ in results)
 
 
 @windows_qt

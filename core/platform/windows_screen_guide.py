@@ -185,6 +185,17 @@ def _cloaked(hwnd: int) -> bool:
     return bool(value.value)
 
 
+def display_affinity(hwnd: int) -> int:
+    """The window's display affinity: 0 (WDA_NONE), 1 (WDA_MONITOR) or 0x11 (WDA_EXCLUDEFROMCAPTURE)."""
+    affinity = wintypes.DWORD(0)
+    try:
+        if not ctypes.windll.user32.GetWindowDisplayAffinity(wintypes.HWND(hwnd), ctypes.byref(affinity)):
+            return 0
+    except (AttributeError, OSError):
+        return 0
+    return int(affinity.value)
+
+
 def window_title(hwnd: int) -> str:
     user = ctypes.windll.user32
     length = int(user.GetWindowTextLengthW(wintypes.HWND(hwnd)) or 0)
@@ -401,6 +412,18 @@ class WindowTarget:
                 # Menus have no invisible border.
                 return Surface(menu, _window_rect(self.user, menu), False)
         return Surface(hwnd, _visible_rect(self.user, hwnd), hwnd != self.root)
+
+    def capture_blocked(self, surface: Surface) -> bool:
+        """Whether the window being read asked Windows to keep it out of screen captures.
+
+        Only the display affinity (WDA_MONITOR or WDA_EXCLUDEFROMCAPTURE) of the
+        app window, or of its active dialog, says so. A black or white picture
+        alone never does: it may be dark, empty or still drawing. Menus have
+        no affinity of their own.
+        """
+        if surface.hwnd != self.root and not surface.dialog:
+            return False
+        return display_affinity(surface.hwnd) != 0
 
     def covered_areas(self, surface: Surface) -> list[Rect]:
         """Parts of the surface other apps' windows cover right now, to blank before reading text."""

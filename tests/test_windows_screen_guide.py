@@ -176,3 +176,23 @@ def test_raw_input_listener_starts_and_stops_cleanly_or_reports_it_cannot():
         clicks.stop()
     assert not clicks.running
     assert clicks.drain() == []
+
+
+@pytest.mark.parametrize(("affinity", "blocked"), [(0, False), (0x01, True), (0x11, True)])
+def test_capture_is_blocked_only_by_the_display_affinity_of_the_window_read(monkeypatch, affinity, blocked):
+    target = object.__new__(capture.WindowTarget)
+    target.root = APP_ROOT
+    asked = []
+
+    def display_affinity(hwnd):
+        asked.append(hwnd)
+        return affinity
+
+    monkeypatch.setattr(capture, "display_affinity", display_affinity)
+
+    assert target.capture_blocked(Surface(APP_ROOT, (0, 0, 800, 600), False)) is blocked
+    # An active dialog is read instead of the app window, so its own affinity counts.
+    assert target.capture_blocked(Surface(70, (100, 100, 300, 200), True)) is blocked
+    assert asked == [APP_ROOT, 70]
+    # A menu has no affinity of its own.
+    assert target.capture_blocked(Surface(71, (10, 10, 200, 300), False)) is False

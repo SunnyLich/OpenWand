@@ -38,6 +38,10 @@ _FLOATING = (
 _OCR_IDLE_MS = 120_000
 # How long Windows gets to activate the app after Chat hides before the guide asks for a click.
 _FOCUS_GRACE_MS = 200
+# A capture with no text is tried again this many times, this far apart (about 2 seconds in all):
+# the app may still be drawing, or a page may be loading.
+_EMPTY_RETRIES = 4
+_EMPTY_RETRY_MS = 500
 _VK_TAB, _VK_RETURN, _VK_MENU = 0x09, 0x0D, 0x12
 
 # The permission prompt's choices: Don't allow, Allow this time, Always allow.
@@ -324,6 +328,8 @@ class ScreenGuide(QObject):
         self.rows: list[Label] = []
         # Whether other windows covered part of the app in the capture the rows came from.
         self.capture_covered = False
+        # Captures in a row that gave no text (or could not be taken) since the user's last input.
+        self.empty_tries = 0
         # Labels read before the user's last click or key, for the look-ahead.
         self.seen: list[str] | None = None
         self.look_ahead = False
@@ -495,6 +501,7 @@ class ScreenGuide(QObject):
 
     def _scan(self, *, after_input: bool = False) -> None:
         self._discard_capture()
+        self.empty_tries = 0
         surface = self.target.surface()
         if surface is not None:
             self.surface = surface
@@ -529,12 +536,19 @@ class ScreenGuide(QObject):
         if target.surface() != surface:
             self._scan(after_input=self.look_ahead)
             return
+        if target.capture_blocked(surface):
+            if self.app_name:
+                self._show_status(t("{app} doesn't allow OpenWand to read its window.").format(app=self.app_name))
+            else:
+                self._show_status(t("This app doesn't allow OpenWand to read its window."))
+            return
         try:
             # Read only the app: other windows on top of it are blanked first.
             frame = grab(surface, target.covered_areas(surface))
         except Exception:
             log.warning("Screen guide could not capture the foreground window")
-            self._show_status(t("OpenWand couldn’t read this window."))
+            if not self._try_again():
+                self._show_status(t("OpenWand couldn’t read this window."))
             return
         if target.surface() != surface:
             self._scan(after_input=self.look_ahead)
@@ -566,6 +580,14 @@ class ScreenGuide(QObject):
             log.warning("Windows OCR failed in the screen guide", exc_info=True)
             self._show_status(t("Windows couldn’t read text in this window."))
             return
+        if not self.rows:
+            # A blank picture: the app may be drawing, loading, minimizing or
+            # simply dark or empty. Look again before giving up; it is not
+            # "blocked" unless the app's display affinity says so.
+            if not self._try_again():
+                self._show_status(self._not_found())
+            return
+        self.empty_tries = 0
         texts = [row.text for row in self.rows]
         scan = {
             "token": token, "session": self.session, "steps": self.steps,
@@ -656,6 +678,15 @@ class ScreenGuide(QObject):
         self.shade.display(box, instruction, screen)
         self._show_status("", box)
         self.next.setEnabled(True)
+
+    def _try_again(self) -> bool:
+        """Capture again shortly, up to about 2 seconds after the last input. False when out of tries."""
+        if self.empty_tries >= _EMPTY_RETRIES:
+            self.empty_tries = 0
+            return False
+        self.empty_tries += 1
+        self.capture_timer.start(_EMPTY_RETRY_MS)
+        return True
 
     def _not_found(self) -> str:
         if self.capture_covered:

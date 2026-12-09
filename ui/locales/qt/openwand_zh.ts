@@ -6818,6 +6818,8 @@ OpenWand 将关闭以完成重置。之后重新打开即可从全新状态开�
     <message><source>Privacy blocked sending this screen text.</source><translation>隐私设置阻止了发送此屏幕文字。</translation></message>
     <message><source>Couldn’t find the next step.</source><translation>找不到下一步。</translation></message>
     <message><source>Couldn't find the next step. Another window may be covering it.</source><translation>找不到下一步。可能有其他窗口遮挡了它。</translation></message>
+    <message><source>{app} doesn't allow OpenWand to read its window.</source><translation>{app} 不允许 OpenWand 读取它的窗口。</translation></message>
+    <message><source>This app doesn't allow OpenWand to read its window.</source><translation>此应用不允许 OpenWand 读取它的窗口。</translation></message>
     <message><source>The next control is covered.</source><translation>下一个控件被遮挡。</translation></message>
     <message><source>Click {label}</source><translation>点击 {label}</translation></message>
     <message><source>Previous</source><translation>上一步</translation></message>
