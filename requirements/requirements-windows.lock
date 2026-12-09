@@ -26,6 +26,7 @@ cartesia==3.2.0
     # via -r requirements/requirements.txt
 certifi==2026.6.17
     # via
+    #   -r requirements/requirements.txt
     #   httpcore
     #   httpx
     #   requests
@@ -311,6 +312,7 @@ typing-extensions==4.15.0
     #   soundfile
     #   starlette
     #   typing-inspection
+    #   winrt-runtime
 typing-inspection==0.4.2
     # via
     #   mcp
@@ -326,6 +328,37 @@ websockets==15.0.1
     # via
     #   cartesia
     #   elevenlabs
+winrt-runtime==4.2.1
+    # via
+    #   -r requirements/requirements.txt
+    #   winrt-windows-foundation
+    #   winrt-windows-foundation-collections
+    #   winrt-windows-globalization
+    #   winrt-windows-graphics-imaging
+    #   winrt-windows-media-ocr
+    #   winrt-windows-storage-streams
+winrt-windows-foundation==4!10.0.28000.2957
+    # via
+    #   winrt-windows-foundation-collections
+    #   winrt-windows-globalization
+    #   winrt-windows-graphics-imaging
+    #   winrt-windows-media-ocr
+    #   winrt-windows-storage-streams
+winrt-windows-foundation-collections==4!10.0.28000.2957
+    # via
+    #   winrt-windows-foundation
+    #   winrt-windows-globalization
+    #   winrt-windows-graphics-imaging
+    #   winrt-windows-media-ocr
+    #   winrt-windows-storage-streams
+winrt-windows-globalization==4!10.0.28000.2957
+    # via -r requirements/requirements.txt
+winrt-windows-graphics-imaging==4!10.0.28000.2957
+    # via -r requirements/requirements.txt
+winrt-windows-media-ocr==4!10.0.28000.2957
+    # via -r requirements/requirements.txt
+winrt-windows-storage-streams==4!10.0.28000.2957
+    # via winrt-windows-graphics-imaging
 xlsxwriter==3.2.9
     # via python-pptx
 ziafont==0.11

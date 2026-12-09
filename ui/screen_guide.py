@@ -34,7 +34,7 @@ _FLOATING = (
     Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
     | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus
 )
-# Close the OCR process when no guide has run for this long.
+# Drop the Windows OCR engines (about 13 MB) when no guide has run for this long.
 _OCR_IDLE_MS = 120_000
 # How long Windows gets to activate the app after Chat hides before the guide asks for a click.
 _FOCUS_GRACE_MS = 200

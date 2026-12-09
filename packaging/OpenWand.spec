@@ -7,6 +7,11 @@ import sys
 import PySide6
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
+# The screen guide's Windows OCR (the pywinrt winrt-* packages in
+# requirements.txt) needs nothing here: winrt-runtime registers its own
+# PyInstaller hook, which bundles every installed projection with the
+# _table.pywinrt file it loads at import.
+
 # LiteParse ships a loose pdfium.dll that its native extension loads at
 # runtime; PyInstaller's dependency scanner does not pick it up, so collect
 # the package's data/binaries explicitly or the frozen app panics on parse.

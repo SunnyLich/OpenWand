@@ -1,79 +1,15 @@
-"""Foreground window capture and a reusable Windows OCR process."""
+"""Foreground window capture, Raw Input clicks and in-process Windows OCR for the screen guide."""
 from __future__ import annotations
 
 import ctypes
-import json
 import os
 import queue
-import subprocess
 import threading
 from collections.abc import Callable, Iterable, Sequence
 from ctypes import wintypes
 from dataclasses import dataclass
-from pathlib import Path
 
 from core.screen_guide import MAX_ROWS
-
-_OCR_SCRIPT = r"""
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Runtime.WindowsRuntime
-[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-$null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime]
-$null = [Windows.Graphics.Imaging.SoftwareBitmap, Windows.Foundation, ContentType=WindowsRuntime]
-$null = [Windows.Media.Ocr.OcrResult, Windows.Foundation, ContentType=WindowsRuntime]
-$profileEngine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
-$english = [Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages |
-    Where-Object { $_.LanguageTag -match '^en(-|$)' } |
-    Select-Object -First 1
-$englishEngine = if ($null -ne $english) { [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($english) }
-if ($null -eq $profileEngine) { $profileEngine = $englishEngine }
-if ($null -eq $profileEngine) { throw 'No Windows OCR language is installed.' }
-$asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
-    $_.Name -eq 'AsTask' -and $_.IsGenericMethodDefinition -and
-    $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation' + [char]96 + '1'
-} | Select-Object -First 1
-$awaitOcr = $asTask.MakeGenericMethod([Windows.Media.Ocr.OcrResult])
-$inputStream = [Console]::OpenStandardInput()
-[Console]::WriteLine('ready')
-while ($true) {
-    $header = [Text.StringBuilder]::new()
-    while (($byte = $inputStream.ReadByte()) -ne 10) {
-        if ($byte -lt 0) { exit }
-        $null = $header.Append([char]$byte)
-    }
-    $width, $height, $language = $header.ToString().Split(' ')
-    $engine = if ($language -eq 'en' -and $null -ne $englishEngine) { $englishEngine } else { $profileEngine }
-    $width = [int]$width
-    $height = [int]$height
-    $pixels = [byte[]]::new($width * $height * 4)
-    $offset = 0
-    while ($offset -lt $pixels.Length) {
-        $read = $inputStream.Read($pixels, $offset, $pixels.Length - $offset)
-        if ($read -eq 0) { exit }
-        $offset += $read
-    }
-    $bitmap = [Windows.Graphics.Imaging.SoftwareBitmap]::new(
-        [Windows.Graphics.Imaging.BitmapPixelFormat]::Bgra8, $width, $height
-    )
-    try {
-        $bitmap.CopyFromBuffer([System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]::AsBuffer($pixels))
-        $task = $awaitOcr.Invoke($null, @($engine.RecognizeAsync($bitmap)))
-        $task.Wait()
-        $lines = [Collections.Generic.List[object]]::new()
-        foreach ($line in $task.Result.Lines) {
-            $words = [Collections.Generic.List[object]]::new()
-            foreach ($word in $line.Words) {
-                $box = $word.BoundingRect
-                $words.Add(@($word.Text, [int]$box.X, [int]$box.Y, [int]$box.Width, [int]$box.Height))
-            }
-            $lines.Add($words.ToArray())
-        }
-        [Console]::WriteLine((ConvertTo-Json -InputObject $lines.ToArray() -Depth 5 -Compress))
-    } finally {
-        $bitmap.Dispose()
-    }
-}
-"""
 
 type Rect = tuple[int, int, int, int]
 
@@ -769,65 +705,87 @@ def _labels(lines: list, frame: Frame) -> list[Label]:
     return labels
 
 
+def _is_english(tag: str) -> bool:
+    tag = tag.lower()
+    return tag == "en" or tag.startswith("en-")
+
+
+def _ocr_lines(result) -> list[list[tuple[str, int, int, int, int]]]:
+    """Each OCR line as (text, x, y, width, height) words, in the picture's pixels."""
+    lines = []
+    for line in result.lines:
+        words = []
+        for word in line.words:
+            box = word.bounding_rect
+            words.append((word.text, round(box.x), round(box.y), round(box.width), round(box.height)))
+        lines.append(words)
+    return lines
+
+
 class WindowsOcr:
-    """Keep the Windows OCR engine warm across a guide's captures."""
+    """Read text with Windows' built-in OCR engine (Windows.Media.Ocr), in this process.
+
+    The pywinrt ``winrt-*`` packages call the engine directly, so no helper
+    process starts and the pixels never leave OpenWand. Calls come from the
+    guide's single OCR worker thread, never the UI thread, and one at a time,
+    as the engine allows only one recognition at once. ``prewarm`` loads the
+    engines while the user reads the permission prompt; ``close`` drops them
+    so Windows can unload the recognizer while no guide runs.
+    """
 
     def __init__(self) -> None:
-        self._process: subprocess.Popen | None = None
-        self._output: queue.Queue[bytes] | None = None
+        # (engine for the user's profile languages, English engine or None)
+        self._engines: tuple[object, object | None] | None = None
+        self._apartment_thread: int | None = None
 
-    def _start(self) -> None:
-        system = Path(os.environ.get("SystemRoot", r"C:\Windows"))
-        powershell = system / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
-        process = subprocess.Popen(
-            [str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", _OCR_SCRIPT],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            creationflags=subprocess.CREATE_NO_WINDOW,
+    def _join_apartment(self) -> None:
+        if self._apartment_thread == threading.get_ident():
+            return
+        from winrt.runtime import ApartmentType, init_apartment
+
+        try:
+            init_apartment(ApartmentType.MULTI_THREADED)
+        except OSError:
+            pass  # This thread already belongs to an apartment; WinRT works from either kind.
+        self._apartment_thread = threading.get_ident()
+
+    def _load(self) -> tuple[object, object | None]:
+        self._join_apartment()
+        if self._engines is not None:
+            return self._engines
+        import winrt.windows.globalization  # noqa: F401  # the language objects the engine lists
+        from winrt.windows.media.ocr import OcrEngine
+
+        english_language = next(
+            (language for language in OcrEngine.available_recognizer_languages if _is_english(language.language_tag)),
+            None,
         )
-        output: queue.Queue[bytes] = queue.Queue()
-        self._process = process
-        self._output = output
-
-        def read_lines() -> None:
-            try:
-                for line in process.stdout:
-                    output.put(line)
-            finally:
-                output.put(b"")
-
-        threading.Thread(target=read_lines, name="Screen guide OCR output", daemon=True).start()
-        if output.get(timeout=8).strip() != b"ready":
-            raise RuntimeError("Windows OCR could not start.")
+        english = OcrEngine.try_create_from_language(english_language) if english_language is not None else None
+        profile = OcrEngine.try_create_from_user_profile_languages() or english
+        if profile is None:
+            raise RuntimeError("No Windows OCR language is installed.")
+        self._engines = (profile, english)
+        return self._engines
 
     def prewarm(self) -> None:
-        if self._process is not None and self._process.poll() is None:
-            return
-        self.close()
-        try:
-            self._start()
-        except Exception:
-            self.close()
-            raise
+        self._load()
 
     def recognize(self, frame: Frame, *, english: bool = True) -> list[Label]:
         try:
-            self.prewarm()
+            profile, english_engine = self._load()
+            from winrt.windows.graphics.imaging import BitmapPixelFormat, SoftwareBitmap
+
+            engine = english_engine if english and english_engine is not None else profile
             width, height = frame.size
-            language = "en" if english else "profile"
-            self._process.stdin.write(f"{width} {height} {language}\n".encode("ascii"))
-            self._process.stdin.write(frame.pixels)
-            self._process.stdin.flush()
-            return _labels(json.loads(self._output.get(timeout=5)), frame)
+            bitmap = SoftwareBitmap.create_copy_from_buffer(frame.pixels, BitmapPixelFormat.BGRA8, width, height)
+            try:
+                result = engine.recognize_async(bitmap).get()
+            finally:
+                bitmap.close()
         except Exception:
             self.close()
             raise
+        return _labels(_ocr_lines(result), frame)
 
     def close(self) -> None:
-        process, self._process = self._process, None
-        self._output = None
-        if process is not None:
-            if process.poll() is None:
-                process.kill()
-            process.wait(timeout=2)
-            process.stdin.close()
-            process.stdout.close()
+        self._engines = None
