@@ -6821,6 +6821,7 @@ OpenWand 將關閉以完成重設。之後重新開啟即可從全新狀態開�
     <message><source>Windows couldn’t read text in this window.</source><translation>Windows 無法讀取此視窗中的文字。</translation></message>
     <message><source>Privacy blocked sending this screen text.</source><translation>隱私設定阻止了傳送此螢幕文字。</translation></message>
     <message><source>Couldn’t find the next step.</source><translation>找不到下一步。</translation></message>
+    <message><source>Couldn't find the next step. Another window may be covering it.</source><translation>找不到下一步。可能有其他視窗遮住了它。</translation></message>
     <message><source>The next control is covered.</source><translation>下一個控制項被遮住了。</translation></message>
     <message><source>Click {label}</source><translation>點選 {label}</translation></message>
     <message><source>Previous</source><translation>上一步</translation></message>

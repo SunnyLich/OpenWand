@@ -6817,6 +6817,7 @@ OpenWand se cerrará para completar el restablecimiento. Ábrelo de nuevo para e
     <message><source>Windows couldn’t read text in this window.</source><translation>Windows no pudo leer el texto de esta ventana.</translation></message>
     <message><source>Privacy blocked sending this screen text.</source><translation>La privacidad impidió enviar el texto de esta pantalla.</translation></message>
     <message><source>Couldn’t find the next step.</source><translation>No se encontró el siguiente paso.</translation></message>
+    <message><source>Couldn't find the next step. Another window may be covering it.</source><translation>No se encontró el siguiente paso. Puede que otra ventana lo esté tapando.</translation></message>
     <message><source>The next control is covered.</source><translation>El siguiente control está tapado.</translation></message>
     <message><source>Click {label}</source><translation>Haz clic en {label}</translation></message>
     <message><source>Previous</source><translation>Anterior</translation></message>

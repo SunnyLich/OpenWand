@@ -6817,6 +6817,7 @@ OpenWand se fermera pour terminer la réinitialisation. Rouvrez-le ensuite pour 
     <message><source>Windows couldn’t read text in this window.</source><translation>Windows n'a pas pu lire le texte de cette fenêtre.</translation></message>
     <message><source>Privacy blocked sending this screen text.</source><translation>La confidentialité a bloqué l'envoi du texte de cet écran.</translation></message>
     <message><source>Couldn’t find the next step.</source><translation>Impossible de trouver l'étape suivante.</translation></message>
+    <message><source>Couldn't find the next step. Another window may be covering it.</source><translation>Impossible de trouver l'étape suivante. Une autre fenêtre la masque peut-être.</translation></message>
     <message><source>The next control is covered.</source><translation>La commande suivante est masquée.</translation></message>
     <message><source>Click {label}</source><translation>Cliquez sur {label}</translation></message>
     <message><source>Previous</source><translation>Précédent</translation></message>

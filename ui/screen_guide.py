@@ -322,6 +322,8 @@ class ScreenGuide(QObject):
         self.hit: Rect | None = None
         self.surface: Surface | None = None
         self.rows: list[Label] = []
+        # Whether other windows covered part of the app in the capture the rows came from.
+        self.capture_covered = False
         # Labels read before the user's last click or key, for the look-ahead.
         self.seen: list[str] | None = None
         self.look_ahead = False
@@ -428,6 +430,7 @@ class ScreenGuide(QObject):
         self.request_id = None
         self.token = ""
         self.rows = []
+        self.capture_covered = False
         self.box = None
         self.hit = None
         if self.pending is not None:
@@ -527,7 +530,8 @@ class ScreenGuide(QObject):
             self._scan(after_input=self.look_ahead)
             return
         try:
-            frame = grab(surface)
+            # Read only the app: other windows on top of it are blanked first.
+            frame = grab(surface, target.covered_areas(surface))
         except Exception:
             log.warning("Screen guide could not capture the foreground window")
             self._show_status(t("OpenWand couldn’t read this window."))
@@ -536,6 +540,7 @@ class ScreenGuide(QObject):
             self._scan(after_input=self.look_ahead)
             return
         self.token = uuid.uuid4().hex
+        self.capture_covered = bool(frame.covered)
         # Match the planner's labels when the app uses English on a localized desktop.
         english = all(
             char.isascii()
@@ -619,7 +624,7 @@ class ScreenGuide(QObject):
         step = result.get("step")
         last = min(self.step + 1, len(self.steps) - 1) if self.allow_next_step else self.step
         if type(index) is not int or not 0 <= index < len(self.rows) or type(step) is not int or not 0 <= step <= last:
-            self._show_status(t("Couldn’t find the next step."))
+            self._show_status(self._not_found())
             return
         row = self.rows[index]
         self.rows = []
@@ -651,6 +656,12 @@ class ScreenGuide(QObject):
         self.shade.display(box, instruction, screen)
         self._show_status("", box)
         self.next.setEnabled(True)
+
+    def _not_found(self) -> str:
+        if self.capture_covered:
+            # Covered parts were blanked, so a label under another window can't be read.
+            return t("Couldn't find the next step. Another window may be covering it.")
+        return t("Couldn’t find the next step.")
 
     def _advance(self) -> None:
         if self.target is None or self.box is None:

@@ -405,6 +405,22 @@ def test_guide_skips_the_click_step_when_windows_activates_the_app(guide):
 
 
 @windows_qt
+@pytest.mark.parametrize(("covered", "status"), [
+    (False, "Couldn’t find the next step."),
+    (True, "Couldn't find the next step. Another window may be covering it."),
+])
+def test_not_found_mentions_a_covering_window_only_when_one_was_blanked(guide, covered, status):
+    target = _FakeTarget(active=True)
+    guide.start(target, PLAN, lambda: None)
+    guide.token = "scan"
+    guide.capture_covered = covered
+
+    guide.result("scan", {"row": None, "step": 0})
+
+    assert guide.status.text() == status
+
+
+@windows_qt
 def test_click_area_covers_button_padding_or_the_real_control(qt_app):
     from ui.screen_guide import click_area
 

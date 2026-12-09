@@ -7,7 +7,7 @@ import os
 import queue
 import subprocess
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
@@ -88,6 +88,12 @@ _WS_EX_TOOLWINDOW = 0x00000080
 _WS_EX_TOPMOST = 0x00000008
 _WS_EX_NOACTIVATE = 0x08000000
 _DWMWA_CLOAKED = 14
+_DWMWA_EXTENDED_FRAME_BOUNDS = 9
+_WS_CAPTION = 0x00C00000
+_WS_EX_LAYERED = 0x00080000
+_WS_EX_TRANSPARENT = 0x00000020
+# What a covered part of the app looks like to the text reader: one flat colour, so no text.
+_BLANK_BGRA = b"\x80\x80\x80\xff"
 _SM_SWAPBUTTON = 23
 _VK_LBUTTON = 0x01
 _VK_RBUTTON = 0x02
@@ -108,6 +114,22 @@ class Frame:
     size: tuple[int, int]
     origin: tuple[int, int]
     scale: tuple[float, float]
+    # Parts of the window that other windows covered and that were blanked out.
+    covered: tuple[Rect, ...] = ()
+
+
+@dataclass(frozen=True)
+class OtherWindow:
+    """A visible top-level window above the surface being read, as the covering check sees it."""
+
+    hwnd: int
+    pid: int
+    root_owner: int
+    box: Rect
+    # An unowned window with a title bar: a full window of its own, not a menu or popup.
+    app_window: bool
+    # Layered and click-through: an overlay that clicks pass through, like OpenWand's spotlight.
+    click_through: bool
 
 
 @dataclass(frozen=True)
@@ -137,6 +159,8 @@ def _user32():
     user.GetWindow.restype = wintypes.HWND
     user.GetWindowLongW.argtypes = (wintypes.HWND, ctypes.c_int)
     user.GetWindowLongW.restype = ctypes.c_long
+    user.GetTopWindow.argtypes = (wintypes.HWND,)
+    user.GetTopWindow.restype = wintypes.HWND
     return user
 
 
@@ -254,6 +278,71 @@ def _window_rect(user, hwnd: int) -> Rect:
     return (rect.left, rect.top, rect.right, rect.bottom)
 
 
+def _visible_rect(user, hwnd: int) -> Rect:
+    """The window as drawn on screen.
+
+    ``GetWindowRect`` includes the invisible resize border (about 8 px at
+    100% scaling), so pixels of whatever is behind the window would be read
+    too. DWM's extended frame bounds stop at the visible edge.
+    """
+    rect = wintypes.RECT()
+    try:
+        result = ctypes.windll.dwmapi.DwmGetWindowAttribute(
+            wintypes.HWND(hwnd), _DWMWA_EXTENDED_FRAME_BOUNDS, ctypes.byref(rect), ctypes.sizeof(rect),
+        )
+    except OSError:
+        result = -1
+    if result != 0 or rect.right <= rect.left or rect.bottom <= rect.top:
+        return _window_rect(user, hwnd)
+    return (rect.left, rect.top, rect.right, rect.bottom)
+
+
+def intersection(first: Rect, second: Rect) -> Rect | None:
+    left, top = max(first[0], second[0]), max(first[1], second[1])
+    right, bottom = min(first[2], second[2]), min(first[3], second[3])
+    return (left, top, right, bottom) if left < right and top < bottom else None
+
+
+def covering_areas(
+    windows: Iterable[OtherWindow], surface: Surface, *, root: int, pid: int, own_pid: int,
+) -> list[Rect]:
+    """Parts of the surface that windows of other apps cover, topmost windows included.
+
+    ``windows`` are the visible windows above the surface. The app's own
+    dialogs, menus, popups and tooltips are never covering, whichever process
+    draws them (Store and WebView2 apps use helper processes), and neither are
+    OpenWand's spotlight and dock. Another full window of the same process
+    (a second Explorer window, say) does cover.
+    """
+    areas: list[Rect] = []
+    for window in windows:
+        if window.hwnd in {surface.hwnd, root} or window.root_owner == root or window.pid == own_pid:
+            continue
+        if window.click_through or (window.pid == pid and not window.app_window):
+            continue
+        area = intersection(window.box, surface.box)
+        if area is not None:
+            areas.append(area)
+    return areas
+
+
+def blank_areas(pixels: bytes, box: Rect, areas: Sequence[Rect]) -> bytes:
+    """Paint covered parts of a BGRA capture of ``box`` one flat colour so no text is read there."""
+    width = box[2] - box[0]
+    data = bytearray(pixels)
+    stride = width * 4
+    for area in areas:
+        clipped = intersection(area, box)
+        if clipped is None:
+            continue
+        start_x = clipped[0] - box[0]
+        row = _BLANK_BGRA * (clipped[2] - clipped[0])
+        for y in range(clipped[1] - box[1], clipped[3] - box[1]):
+            start = y * stride + start_x * 4
+            data[start:start + len(row)] = row
+    return bytes(data)
+
+
 class WindowTarget:
     """Track one original app, its owned dialogs, and its native menus."""
 
@@ -273,7 +362,7 @@ class WindowTarget:
         return bool(self.user.IsWindow(wintypes.HWND(self.root)))
 
     def box(self) -> Rect:
-        return _window_rect(self.user, self.root)
+        return _visible_rect(self.user, self.root)
 
     def belongs(self, hwnd: int) -> bool:
         pid, _ = _pid_and_thread(self.user, hwnd)
@@ -309,8 +398,36 @@ class WindowTarget:
             self.user.EnumThreadWindows(thread, find_menu, 0)
             if menus:
                 menu = menus[0]
+                # Menus have no invisible border.
                 return Surface(menu, _window_rect(self.user, menu), False)
-        return Surface(hwnd, _window_rect(self.user, hwnd), hwnd != self.root)
+        return Surface(hwnd, _visible_rect(self.user, hwnd), hwnd != self.root)
+
+    def covered_areas(self, surface: Surface) -> list[Rect]:
+        """Parts of the surface other apps' windows cover right now, to blank before reading text."""
+        return covering_areas(self._windows_above(surface), surface, root=self.root, pid=self.pid, own_pid=os.getpid())
+
+    def _windows_above(self, surface: Surface) -> list[OtherWindow]:
+        user = self.user
+        windows: list[OtherWindow] = []
+        seen: set[int] = set()
+        current = int(user.GetTopWindow(None) or 0)
+        while current and current not in seen and len(seen) < 4000:
+            seen.add(current)
+            if current == surface.hwnd:
+                return windows
+            handle = wintypes.HWND(current)
+            if user.IsWindowVisible(handle) and not user.IsIconic(handle) and not _cloaked(current):
+                style = int(user.GetWindowLongW(current, _GWL_STYLE)) & 0xFFFFFFFF
+                extended = int(user.GetWindowLongW(current, _GWL_EXSTYLE)) & 0xFFFFFFFF
+                pid, _ = _pid_and_thread(user, current)
+                windows.append(OtherWindow(
+                    current, pid, int(user.GetAncestor(current, _GA_ROOTOWNER) or 0), _visible_rect(user, current),
+                    app_window=not user.GetWindow(current, _GW_OWNER) and style & _WS_CAPTION == _WS_CAPTION,
+                    click_through=bool(extended & _WS_EX_TRANSPARENT) and bool(extended & _WS_EX_LAYERED),
+                ))
+            current = int(user.GetWindow(current, _GW_HWNDNEXT) or 0)
+        # The surface was not found in the z-order (it closed meanwhile): nothing is known to cover it.
+        return []
 
     def accepts_point(self, surface: Surface, x: int, y: int) -> bool:
         """Whether a click at this point reaches the app rather than a covering window.
@@ -463,8 +580,11 @@ class PrimaryClicks:
             self._running = False
 
 
-def grab(surface: Surface) -> Frame:
-    """Grab only the foreground app or its open menu. Keep pixels in memory."""
+def grab(surface: Surface, covered: Sequence[Rect] = ()) -> Frame:
+    """Grab only the foreground app or its open menu. Keep pixels in memory.
+
+    ``covered`` parts (other apps' windows on top) are blanked before anything reads the pixels.
+    """
     import mss
     from PIL import Image
 
@@ -480,13 +600,16 @@ def grab(surface: Surface) -> Frame:
         if width <= 0 or height <= 0:
             raise ValueError("The window is outside the desktop.")
         image = capture.grab({"left": left, "top": top, "width": width, "height": height})
+    box = (left, top, right, bottom)
+    blanked = tuple(area for area in (intersection(area, box) for area in covered) if area is not None)
+    pixels = blank_areas(image.bgra, box, blanked) if blanked else image.bgra
     if max(width, height) <= 4096:
-        return Frame(image.bgra, (width, height), (left, top), (1.0, 1.0))
-    resized = Image.frombytes("RGB", image.size, image.bgra, "raw", "BGRX")
+        return Frame(pixels, (width, height), (left, top), (1.0, 1.0), blanked)
+    resized = Image.frombytes("RGB", image.size, pixels, "raw", "BGRX")
     resized.thumbnail((4096, 4096))
     return Frame(
         resized.convert("RGBA").tobytes("raw", "BGRA"), resized.size,
-        (left, top), (width / resized.width, height / resized.height),
+        (left, top), (width / resized.width, height / resized.height), blanked,
     )
 
 
