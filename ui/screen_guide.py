@@ -398,7 +398,7 @@ class ScreenGuide(QObject):
         self.seen = None
         self.session = f"screen-guide:{uuid.uuid4().hex}"
         if not self.clicks.start():
-            log.info("Screen guide mouse hook unavailable; polling the mouse instead")
+            log.info("Screen guide raw mouse input unavailable; polling the mouse instead")
         self.down, _ = target.mouse()
         self.down_since = time.monotonic()
         self.timer.start()
@@ -687,7 +687,7 @@ class ScreenGuide(QObject):
         if self.clicks.running:
             events = self.clicks.drain()
             if not events and self.down and time.monotonic() - self.down_since > 2.0 and not target.mouse()[0]:
-                # A release the hook never reported; don't wait on it forever.
+                # A release raw input never reported; don't wait on it forever.
                 self.down = False
             return events
         down, point = target.mouse()

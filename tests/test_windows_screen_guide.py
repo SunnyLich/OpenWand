@@ -128,3 +128,51 @@ def test_grab_without_covering_windows_keeps_the_capture(fake_mss):
     frame = capture.grab(Surface(1, (100, 100, 300, 200), False))
     assert frame.covered == ()
     assert set(frame.pixels[i:i + 4] for i in range(0, len(frame.pixels), 4)) == {b"\x10\x20\x30\xff"}
+
+
+LEFT, RIGHT = 0x01, 0x02  # VK_LBUTTON, VK_RBUTTON: the physical buttons
+LEFT_DOWN, LEFT_UP, RIGHT_DOWN, RIGHT_UP = 0x0001, 0x0002, 0x0004, 0x0008  # RI_MOUSE_* flags
+
+
+@pytest.mark.parametrize(("flags", "primary", "events"), [
+    (LEFT_DOWN, LEFT, [True]),
+    (LEFT_UP, LEFT, [False]),
+    (LEFT_DOWN | LEFT_UP, LEFT, [True, False]),  # a tap reported in one record
+    (RIGHT_DOWN, LEFT, []),
+    (0, LEFT, []),
+    # Swapped buttons: the physical right button is the primary one.
+    (RIGHT_DOWN, RIGHT, [True]),
+    (RIGHT_UP, RIGHT, [False]),
+    (LEFT_DOWN, RIGHT, []),
+])
+def test_raw_input_reports_only_the_primary_buttons_presses_and_releases(flags, primary, events):
+    assert capture.raw_button_events(flags, primary) == events
+
+
+def _raw_record(kind, flags):
+    import ctypes
+
+    record = capture._RawInputMouse()
+    record.header.dwType = kind
+    record.header.dwSize = ctypes.sizeof(record)
+    record.mouse.state.buttons.usButtonFlags = flags
+    return bytes(record)
+
+
+def test_raw_input_records_are_read_as_getrawinputdata_returns_them():
+    assert capture.raw_mouse_events(_raw_record(0, LEFT_DOWN), LEFT) == [True]
+    # Keyboard and HID records, and short reads, are ignored.
+    assert capture.raw_mouse_events(_raw_record(1, LEFT_DOWN), LEFT) == []
+    assert capture.raw_mouse_events(_raw_record(0, LEFT_DOWN)[:10], LEFT) == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Raw Input is Windows-only")
+def test_raw_input_listener_starts_and_stops_cleanly_or_reports_it_cannot():
+    clicks = capture.PrimaryClicks()
+    started = clicks.start()
+    try:
+        assert clicks.running is started
+    finally:
+        clicks.stop()
+    assert not clicks.running
+    assert clicks.drain() == []

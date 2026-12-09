@@ -167,7 +167,7 @@ def _user32():
 def primary_button_vk() -> int:
     """Return the physical button that acts as the primary (left) click.
 
-    ``GetAsyncKeyState`` and low-level mouse hooks report physical buttons, so
+    ``GetAsyncKeyState`` and Raw Input report physical buttons, so
     users who swapped buttons in Windows click with the physical right one.
     """
     swapped = bool(ctypes.windll.user32.GetSystemMetrics(_SM_SWAPBUTTON))
@@ -478,25 +478,93 @@ def native_window_rect(hwnd: int) -> Rect:
     return _window_rect(_user32(), hwnd)
 
 
-class _MouseHookData(ctypes.Structure):
+class _RawInputDevice(ctypes.Structure):
     _fields_ = [
-        ("pt", wintypes.POINT), ("mouseData", wintypes.DWORD), ("flags", wintypes.DWORD),
-        ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t),
+        ("usUsagePage", wintypes.USHORT), ("usUsage", wintypes.USHORT),
+        ("dwFlags", wintypes.DWORD), ("hwndTarget", wintypes.HWND),
     ]
 
 
-class PrimaryClicks:
-    """Record primary-button presses and releases with a low-level mouse hook.
+class _RawInputHeader(ctypes.Structure):
+    _fields_ = [
+        ("dwType", wintypes.DWORD), ("dwSize", wintypes.DWORD),
+        ("hDevice", wintypes.HANDLE), ("wParam", wintypes.WPARAM),
+    ]
 
-    Polling the button state misses taps shorter than the poll interval, such
-    as touchpad taps. The hook runs on its own thread with its own message
-    loop, only records events, and always passes them on, so a busy OpenWand
-    window can never delay the user's mouse.
+
+class _RawMouseButtons(ctypes.Structure):
+    _fields_ = [("usButtonFlags", wintypes.USHORT), ("usButtonData", wintypes.USHORT)]
+
+
+class _RawMouseButtonState(ctypes.Union):
+    _fields_ = [("ulButtons", wintypes.ULONG), ("buttons", _RawMouseButtons)]
+
+
+class _RawMouse(ctypes.Structure):
+    _fields_ = [
+        ("usFlags", wintypes.USHORT), ("state", _RawMouseButtonState), ("ulRawButtons", wintypes.ULONG),
+        ("lLastX", wintypes.LONG), ("lLastY", wintypes.LONG), ("ulExtraInformation", wintypes.ULONG),
+    ]
+
+
+class _RawInputMouse(ctypes.Structure):
+    _fields_ = [("header", _RawInputHeader), ("mouse", _RawMouse)]
+
+
+class _WindowClass(ctypes.Structure):
+    _fields_ = [
+        ("style", wintypes.UINT), ("lpfnWndProc", ctypes.c_void_p), ("cbClsExtra", ctypes.c_int),
+        ("cbWndExtra", ctypes.c_int), ("hInstance", wintypes.HINSTANCE), ("hIcon", wintypes.HICON),
+        ("hCursor", wintypes.HANDLE), ("hbrBackground", wintypes.HBRUSH),
+        ("lpszMenuName", wintypes.LPCWSTR), ("lpszClassName", wintypes.LPCWSTR),
+    ]
+
+
+# Raw mouse button flags (RI_MOUSE_*) for the physical left and right buttons: (down, up).
+_RAW_BUTTON_FLAGS = {_VK_LBUTTON: (0x0001, 0x0002), _VK_RBUTTON: (0x0004, 0x0008)}
+_RIM_TYPEMOUSE = 0
+
+
+def raw_button_events(button_flags: int, primary: int) -> list[bool]:
+    """The primary button's presses (True) and releases (False) in one raw mouse event.
+
+    Raw Input reports physical buttons, so with swapped buttons the primary is
+    the physical right button.
+    """
+    down, up = _RAW_BUTTON_FLAGS[primary]
+    return [pressed for pressed, flag in ((True, down), (False, up)) if button_flags & flag]
+
+
+def raw_mouse_events(data: bytes, primary: int) -> list[bool]:
+    """Read one RAWINPUT record as GetRawInputData returns it."""
+    if len(data) < ctypes.sizeof(_RawInputMouse):
+        return []
+    record = _RawInputMouse.from_buffer_copy(data[:ctypes.sizeof(_RawInputMouse)])
+    if record.header.dwType != _RIM_TYPEMOUSE:
+        return []
+    return raw_button_events(record.mouse.state.buttons.usButtonFlags, primary)
+
+
+class PrimaryClicks:
+    """Record primary-button presses and releases with Raw Input.
+
+    A hidden message-only window on its own thread registers for raw mouse
+    input with RIDEV_INPUTSINK, so Windows hands it a copy of every button
+    event, whichever app is in front, after the event has already gone to
+    that app. Unlike a low-level mouse hook, the pointer never waits on
+    Python. Events queue up, so taps shorter than a polling interval
+    (touchpad taps) still count. When raw input can't be registered,
+    ``start`` returns False and the guide polls the button state instead.
     """
 
+    _WM_INPUT = 0x00FF
     _WM_QUIT = 0x0012
-    _DOWN = {0x0201: _VK_LBUTTON, 0x0204: _VK_RBUTTON}  # WM_LBUTTONDOWN, WM_RBUTTONDOWN
-    _UP = {0x0202: _VK_LBUTTON, 0x0205: _VK_RBUTTON}  # WM_LBUTTONUP, WM_RBUTTONUP
+    _RIDEV_REMOVE = 0x00000001
+    _RIDEV_INPUTSINK = 0x00000100
+    _RID_INPUT = 0x10000003
+    _HWND_MESSAGE = -3
+    _ERROR_CLASS_ALREADY_EXISTS = 1410
+    _CLASS_NAME = "OpenWandScreenGuideRawInput"
 
     def __init__(self) -> None:
         self._events: queue.SimpleQueue[tuple[bool, tuple[int, int]]] = queue.SimpleQueue()
@@ -516,7 +584,7 @@ class PrimaryClicks:
         self.drain()
         self._primary = primary_button_vk()
         self._ready.clear()
-        thread = threading.Thread(target=self._run, name="Screen guide mouse hook", daemon=True)
+        thread = threading.Thread(target=self._run, name="Screen guide raw mouse input", daemon=True)
         self._thread = thread
         thread.start()
         self._ready.wait(2.0)
@@ -539,30 +607,48 @@ class PrimaryClicks:
             except queue.Empty:
                 return events
 
-    def _run(self) -> None:
+    @staticmethod
+    def _api():
         user = ctypes.WinDLL("user32", use_last_error=True)
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        result_type = getattr(wintypes, "LRESULT", wintypes.LPARAM)
-        hook_type = ctypes.WINFUNCTYPE(result_type, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
-        user.SetWindowsHookExW.argtypes = (ctypes.c_int, hook_type, wintypes.HINSTANCE, wintypes.DWORD)
-        user.SetWindowsHookExW.restype = wintypes.HANDLE
-        user.CallNextHookEx.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
-        user.CallNextHookEx.restype = result_type
-        user.UnhookWindowsHookEx.argtypes = (wintypes.HANDLE,)
+        user.RegisterClassW.argtypes = (ctypes.POINTER(_WindowClass),)
+        user.RegisterClassW.restype = wintypes.ATOM
+        user.CreateWindowExW.argtypes = (
+            wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+            ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID,
+        )
+        user.CreateWindowExW.restype = wintypes.HWND
+        user.DestroyWindow.argtypes = (wintypes.HWND,)
+        user.RegisterRawInputDevices.argtypes = (ctypes.POINTER(_RawInputDevice), wintypes.UINT, wintypes.UINT)
+        user.RegisterRawInputDevices.restype = wintypes.BOOL
+        user.GetRawInputData.argtypes = (
+            wintypes.HANDLE, wintypes.UINT, wintypes.LPVOID, ctypes.POINTER(wintypes.UINT), wintypes.UINT,
+        )
+        user.GetRawInputData.restype = wintypes.UINT
+        user.GetMessagePos.restype = wintypes.DWORD
         kernel.GetModuleHandleW.restype = wintypes.HMODULE
-        events = self._events
+        return user, kernel
 
-        def on_mouse(code, message, data):
-            if code == 0:
-                button = self._DOWN.get(message) or self._UP.get(message)
-                if button == self._primary:
-                    info = ctypes.cast(data, ctypes.POINTER(_MouseHookData)).contents
-                    events.put((message in self._DOWN, (int(info.pt.x), int(info.pt.y))))
-            return user.CallNextHookEx(None, code, message, data)
-
-        callback = hook_type(on_mouse)
-        hook = user.SetWindowsHookExW(14, callback, kernel.GetModuleHandleW(None), 0)  # WH_MOUSE_LL
-        if not hook:
+    def _run(self) -> None:
+        user, kernel = self._api()
+        instance = kernel.GetModuleHandleW(None)
+        window_class = _WindowClass(
+            lpfnWndProc=ctypes.cast(user.DefWindowProcW, ctypes.c_void_p).value,
+            hInstance=instance, lpszClassName=self._CLASS_NAME,
+        )
+        if not user.RegisterClassW(ctypes.byref(window_class)) and ctypes.get_last_error() != self._ERROR_CLASS_ALREADY_EXISTS:
+            self._ready.set()
+            return
+        hwnd = user.CreateWindowExW(
+            0, self._CLASS_NAME, None, 0, 0, 0, 0, 0, wintypes.HWND(self._HWND_MESSAGE), None, instance, None,
+        )
+        if not hwnd:
+            self._ready.set()
+            return
+        device = _RawInputDevice(0x01, 0x02, self._RIDEV_INPUTSINK, hwnd)  # generic desktop, mouse
+        if not user.RegisterRawInputDevices(ctypes.byref(device), 1, ctypes.sizeof(device)):
+            user.DestroyWindow(hwnd)
             self._ready.set()
             return
         message = wintypes.MSG()
@@ -571,12 +657,29 @@ class PrimaryClicks:
         self._thread_id = int(kernel.GetCurrentThreadId())
         self._running = True
         self._ready.set()
+        buffer = ctypes.create_string_buffer(256)
+        size = wintypes.UINT()
+        header_size = ctypes.sizeof(_RawInputHeader)
         try:
             while user.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
+                if message.message == self._WM_INPUT:
+                    size.value = len(buffer)
+                    read = user.GetRawInputData(message.lParam, self._RID_INPUT, buffer, ctypes.byref(size), header_size)
+                    if read != 0xFFFFFFFF:
+                        pressed = raw_mouse_events(buffer.raw[:read], self._primary)
+                        if pressed:
+                            # Where the pointer was when Windows queued this input.
+                            position = int(user.GetMessagePos())
+                            point = (ctypes.c_short(position & 0xFFFF).value, ctypes.c_short(position >> 16).value)
+                            for down in pressed:
+                                self._events.put((down, point))
                 user.TranslateMessage(ctypes.byref(message))
                 user.DispatchMessageW(ctypes.byref(message))
         finally:
-            user.UnhookWindowsHookEx(hook)
+            device.dwFlags = self._RIDEV_REMOVE
+            device.hwndTarget = None
+            user.RegisterRawInputDevices(ctypes.byref(device), 1, ctypes.sizeof(device))
+            user.DestroyWindow(hwnd)
             self._running = False
 
 
