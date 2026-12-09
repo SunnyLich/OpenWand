@@ -4,12 +4,12 @@ from __future__ import annotations
 import logging
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
@@ -54,13 +54,88 @@ def _inside(box: Rect | None, point: tuple[int, int]) -> bool:
     return box is not None and box[0] <= point[0] < box[2] and box[1] <= point[1] < box[3]
 
 
-def _logical_rect(box: Rect) -> QRectF:
+def _screens(screens: Sequence | None = None) -> list:
+    """The screens to place guide windows on; Qt lists the primary screen first."""
+    return list(QGuiApplication.screens() if screens is None else screens)
+
+
+def _logical_rect(box: Rect, screens: Sequence | None = None) -> QRectF:
+    """Convert a box in physical screen pixels to Qt's coordinates, using the scale of the screen under its centre."""
     left, top, right, bottom = box
     coords = _native_screen_rect_to_qt({
         "left": left, "top": top, "width": right - left, "height": bottom - top,
         "endpoint_x": (left + right) / 2, "endpoint_y": (top + bottom) / 2,
-    })
+    }, screens=_screens(screens))
     return QRectF(coords["left"], coords["top"], coords["width"], coords["height"])
+
+
+def _screen_for(rect: QRectF, screens: Sequence | None = None):
+    """The screen to show something about ``rect`` (Qt coordinates) on.
+
+    The screen under its centre; when the centre is past every screen's edge
+    (a window partly off the desktop), the screen showing most of it; the
+    primary screen when no screen shows any of it.
+    """
+    screens = _screens(screens)
+    center = rect.center().toPoint()
+    for screen in screens:
+        if screen.geometry().contains(center):
+            return screen
+
+    def shown(screen) -> float:
+        part = QRectF(screen.geometry()).intersected(rect)
+        return part.width() * part.height()
+
+    best = max(screens, key=shown, default=None)
+    if best is not None and shown(best) > 0:
+        return best
+    return screens[0] if screens else None
+
+
+def prompt_position(size: QSize, box: Rect | None, screens: Sequence | None = None) -> QPoint | None:
+    """Top-left for the permission prompt: centred over the app's window, inside the screen showing it."""
+    screens = _screens(screens)
+    center = None
+    if box is not None:
+        rect = _logical_rect(box, screens)
+        screen = _screen_for(rect, screens)
+        center = rect.center().toPoint()
+    else:
+        screen = screens[0] if screens else None
+    if screen is None:
+        return None
+    area = screen.availableGeometry()
+    if center is None or not screen.geometry().contains(center):
+        center = area.center()
+    # Keep the whole prompt on the screen; on a screen too small for it, keep its top-left corner.
+    x = max(area.left(), min(center.x() - size.width() // 2, area.x() + area.width() - size.width()))
+    y = max(area.top(), min(center.y() - size.height() // 2, area.y() + area.height() - size.height()))
+    return QPoint(x, y)
+
+
+def dock_position(size: QSize, area: QRect, near: QRectF | None = None) -> QPoint:
+    """Top-left for the step dock: bottom centre of the screen's free area, or top centre when the highlighted control is near the bottom."""
+    x = area.center().x() - size.width() // 2
+    bottom = area.bottom() - size.height() - 15
+    top = area.top() + 15
+    near_target = near is not None and near.bottom() + 45 >= bottom
+    return QPoint(x, top if near_target else bottom)
+
+
+def spotlight_area(box: QRectF, screen) -> tuple[QRect, QRectF]:
+    """The spotlight covers the whole screen showing the control; the hole is in the spotlight's own coordinates."""
+    geometry = screen.geometry()
+    return geometry, box.translated(-geometry.x(), -geometry.y())
+
+
+def caption_rect(hole: QRectF, area: QSize, size: QSizeF) -> QRectF:
+    """Where the spotlight's instruction goes: under the highlighted control, or above it near the screen's bottom."""
+    width, height = size.width(), size.height()
+    left = max(8.0, min(hole.left(), area.width() - width - 8))
+    top = hole.bottom() + 9
+    if top + height > area.height() - 8:
+        top = max(8.0, hole.top() - height - 9)
+    return QRectF(left, top, width, height)
 
 
 def click_area(label: Rect, control: Rect | None) -> Rect:
@@ -188,20 +263,9 @@ class ScreenGuideWarning(QDialog):
 
     def place_over(self, box: Rect | None) -> None:
         self.adjustSize()
-        screen = None
-        center = None
-        if box is not None:
-            center = _logical_rect(box).center().toPoint()
-            screen = QGuiApplication.screenAt(center)
-        screen = screen or QGuiApplication.primaryScreen()
-        if screen is None:
-            return
-        area = screen.availableGeometry()
-        if center is None or not area.contains(center):
-            center = area.center()
-        x = min(max(area.left(), center.x() - self.width() // 2), area.right() - self.width())
-        y = min(max(area.top(), center.y() - self.height() // 2), area.bottom() - self.height())
-        self.move(x, y)
+        position = prompt_position(self.size(), box)
+        if position is not None:
+            self.move(position)
 
 
 def ask_to_start(app_name: str, box: Rect | None) -> str:
@@ -229,8 +293,8 @@ class _Spotlight(QWidget):
         self.instruction = ""
 
     def display(self, box: QRectF, instruction: str, screen) -> None:
-        self.setGeometry(screen.geometry())
-        self.hole = box.translated(-self.x(), -self.y())
+        geometry, self.hole = spotlight_area(box, screen)
+        self.setGeometry(geometry)
         self.instruction = instruction
         self.show()
         self.update()
@@ -248,13 +312,8 @@ class _Spotlight(QWidget):
 
         metrics = painter.fontMetrics()
         text = metrics.elidedText(self.instruction, Qt.TextElideMode.ElideRight, max(80, min(410, self.width() - 44)))
-        width = metrics.horizontalAdvance(text) + 24
-        height = metrics.height() + 16
-        left = max(8, min(self.hole.left(), self.width() - width - 8))
-        top = self.hole.bottom() + 9
-        if top + height > self.height() - 8:
-            top = max(8, self.hole.top() - height - 9)
-        caption = QRectF(left, top, width, height)
+        size = QSizeF(metrics.horizontalAdvance(text) + 24, metrics.height() + 16)
+        caption = caption_rect(self.hole, self.size(), size)
         painter.setBrush(QColor("#171b2e"))
         painter.drawRoundedRect(caption, 8, 8)
         painter.setPen(QColor("#f7f8ff"))
@@ -482,7 +541,7 @@ class ScreenGuide(QObject):
         if reference is None:
             return
         anchor = box if box is not None else _logical_rect(reference)
-        screen = QGuiApplication.screenAt(anchor.center().toPoint()) or QGuiApplication.primaryScreen()
+        screen = _screen_for(anchor)
         if screen is None:
             return
         self.status.setText(status)
@@ -490,12 +549,7 @@ class ScreenGuide(QObject):
         self.status.setAccessibleName(status)
         self.previous.setEnabled(self.step > 0)
         self.dock.adjustSize()
-        area = screen.availableGeometry()
-        x = area.center().x() - self.dock.width() // 2
-        bottom = area.bottom() - self.dock.height() - 15
-        top = area.top() + 15
-        near_target = box is not None and box.bottom() + 45 >= bottom
-        self.dock.move(x, top if near_target else bottom)
+        self.dock.move(dock_position(self.dock.size(), screen.availableGeometry(), box))
         self.dock.show()
         self.dock.raise_()
 
@@ -670,7 +724,7 @@ class ScreenGuide(QObject):
         self.box = control or (left - 5, top - 4, right + 5, bottom + 4)
         self.hit = click_area(row.box, control)
         box = _logical_rect(self.box)
-        screen = QGuiApplication.screenAt(box.center().toPoint())
+        screen = _screen_for(box)
         if screen is None:
             self.box = None
             self.hit = None

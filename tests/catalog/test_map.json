@@ -2790,6 +2790,21 @@
       "node_count": 60
     },
     {
+      "path": "tests/test_screen_guide_screens.py",
+      "kind": "pytest",
+      "scope": "component",
+      "behaviour": "internal",
+      "execution": "github_safe",
+      "category": "GI",
+      "platforms": [
+        "windows",
+        "linux",
+        "macos"
+      ],
+      "schedule": "github-actions",
+      "node_count": 16
+    },
+    {
       "path": "tests/test_screenshot_capability.py",
       "kind": "pytest",
       "scope": "native",
