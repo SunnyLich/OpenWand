@@ -2,14 +2,19 @@
 from __future__ import annotations
 
 import ctypes
+import logging
 import os
 import queue
 import threading
+import unicodedata
 from collections.abc import Callable, Iterable, Sequence
 from ctypes import wintypes
 from dataclasses import dataclass
+from itertools import pairwise
 
-from core.screen_guide import MAX_ROWS
+from core.screen_guide import MAX_ROWS, label_key
+
+log = logging.getLogger(__name__)
 
 type Rect = tuple[int, int, int, int]
 
@@ -665,34 +670,345 @@ def grab(surface: Surface, covered: Sequence[Rect] = ()) -> Frame:
     )
 
 
-def _labels(lines: list, frame: Frame) -> list[Label]:
-    # Windows OCR sometimes joins a toolbar or menu column into one line.
-    # Wide word gaps separate controls while preserving normal multiword labels.
-    labels: list[Label] = []
+type _Word = tuple[str, int, int, int, int]  # text, x, y, width, height in the picture's pixels
+
+
+def _screen_box(frame: Frame, left: float, top: float, right: float, bottom: float) -> Rect:
     ox, oy = frame.origin
     sx, sy = frame.scale
-    for line in lines:
-        groups: list[list] = []
-        right = -1
-        for word in line:
-            _, x, _, width, height = word
-            if not groups or x - right > max(8, height * 0.65):
-                groups.append([])
-            groups[-1].append(word)
-            right = x + width
-        for group in groups:
-            text = " ".join(word[0] for word in group).strip()[:120]
-            if not text:
+    return ox + round(left * sx), oy + round(top * sy), ox + round(right * sx), oy + round(bottom * sy)
+
+
+def _wide(char: str) -> bool:
+    return unicodedata.east_asian_width(char) in ("W", "F")
+
+
+def _unspaced(char: str) -> bool:
+    """Chinese and Japanese characters: written without spaces. Korean puts spaces between words."""
+    hangul = "\u1100" <= char <= "\u11ff" or "\u3130" <= char <= "\u318f" or "\uac00" <= char <= "\ud7af"
+    return _wide(char) and not hangul
+
+
+def _same_row(a: _Word, b: _Word, share: float) -> bool:
+    """Whether two words overlap vertically by at least ``share`` of the shorter one's height."""
+    overlap = min(a[2] + a[4], b[2] + b[4]) - max(a[2], b[2])
+    return overlap >= share * min(a[4], b[4])
+
+
+def _all_wide(group: list[_Word]) -> bool:
+    chars = [char for word in group for char in word[0] if not char.isspace()]
+    return bool(chars) and all(_wide(char) for char in chars)
+
+
+def _joined(group: list[_Word]) -> str:
+    text = group[0][0]
+    for previous, word in pairwise(group):
+        unspaced = previous[0] and word[0] and _unspaced(previous[0][-1]) and _unspaced(word[0][0])
+        text += ("" if unspaced else " ") + word[0]
+    return text
+
+
+def _join_wide_pieces(groups: list[list[_Word]]) -> list[list[_Word]]:
+    """Join groups of East Asian characters that sit side by side on one row.
+
+    Windows OCR reads short labels stacked one above the other (準備 above
+    完成) as vertical lines (準 完, 備 成); after those lines are split into
+    rows, this puts 準+備 and 完+成 back together.
+    """
+    while True:
+        wide = [index for index, group in enumerate(groups) if _all_wide(group)]
+        following: dict[int, tuple[int, int]] = {}  # group -> (gap, the group right after it)
+        for i in wide:
+            last = groups[i][-1]
+            for j in wide:
+                first = groups[j][0]
+                gap = first[1] - (last[1] + last[3])
+                if i != j and _same_row(last, first, 0.5) and -2 <= gap <= max(8, 0.65 * max(last[4], first[4])):
+                    if i not in following or gap < following[i][0]:
+                        following[i] = (gap, j)
+        # Each group is followed by at most one other and follows at most one: the closest.
+        before: dict[int, tuple[int, int]] = {}
+        for i, (gap, j) in following.items():
+            if j not in before or gap < before[j][0]:
+                before[j] = (gap, i)
+        links = {i: j for j, (_gap, i) in before.items()}
+        if not links:
+            return groups
+        joined: list[list[_Word]] = []
+        used: set[int] = set()
+        for index in range(len(groups)):
+            if index in used or index in before:
                 continue
-            left = min(word[1] for word in group)
-            top = min(word[2] for word in group)
-            right = max(word[1] + word[3] for word in group)
-            bottom = max(word[2] + word[4] for word in group)
-            box = (ox + round(left * sx), oy + round(top * sy), ox + round(right * sx), oy + round(bottom * sy))
-            labels.append(Label(text, box))
-            if len(labels) == MAX_ROWS:
-                return labels
+            group = list(groups[index])
+            used.add(index)
+            step = links.get(index)
+            while step is not None and step not in used:
+                group += groups[step]
+                used.add(step)
+                step = links.get(step)
+            joined.append(group)
+        # A ring of links (boxes that overlap oddly) has no start; keep its groups apart.
+        joined += [groups[index] for index in range(len(groups)) if index not in used]
+        groups = joined
+
+
+def _word_groups(lines: list[list[_Word]]) -> list[list[_Word]]:
+    """Split OCR lines into labels, then join East Asian pieces back up.
+
+    Windows OCR sometimes joins a toolbar or menu column into one line. A line
+    is split where the next word leaves the previous word's row or where a wide
+    gap separates two controls; normal multiword labels stay whole.
+    """
+    groups: list[list[_Word]] = []
+    for line in lines:
+        current: list[_Word] = []
+        for word in line:
+            if current:
+                last = current[-1]
+                gap = word[1] - (last[1] + last[3])
+                # 0.2 of a row: a low comma ("Sample clicks: 0 , 0") still shares its line's row.
+                if not _same_row(word, last, 0.2) or gap > max(8, word[4] * 0.65):
+                    groups.append(current)
+                    current = []
+            current.append(word)
+        if current:
+            groups.append(current)
+    return _join_wide_pieces(groups)
+
+
+def _labels(lines: list, frame: Frame) -> list[Label]:
+    labels: list[Label] = []
+    for group in _word_groups(lines):
+        text = _joined(group).strip()[:120]
+        if not text:
+            continue
+        left = min(word[1] for word in group)
+        top = min(word[2] for word in group)
+        right = max(word[1] + word[3] for word in group)
+        bottom = max(word[2] + word[4] for word in group)
+        labels.append(Label(text, _screen_box(frame, left, top, right, bottom)))
+        if len(labels) == MAX_ROWS:
+            return labels
     return labels
+
+
+# --- Lone characters ---
+# Windows OCR skips characters that stand alone, such as the digits on
+# Calculator's keys, even enlarged. When the guide wants a label of one or two
+# characters that the first reading lacks, they are found from the picture's
+# own ink and read again, trimmed and set close together in one row.
+_LONE_HEIGHT = (8, 80)  # picture pixels
+_LONE_MAX = 80
+_LONE_MARGIN = 16
+_LONE_ROW_WIDTH = 4000  # before the 2x enlargement; the engine takes up to 10000 px
+# Space between characters, in character heights, tried in turn for the ones
+# still unread. Further apart (2 heights or more) both engines skip them again;
+# closer, the English engine may run them together ("789").
+_LONE_SPACINGS = (1.5, 1.25)
+
+
+def short_missing(wanted: Iterable[str], labels: Iterable[Label]) -> dict[str, str]:
+    """The wanted labels of one or two characters that the reading lacks, by label key."""
+    found = {label_key(label.text) for label in labels}
+    return {
+        key: text for text in wanted
+        if sum(not char.isspace() for char in text) <= 2 and (key := label_key(text)) and key not in found
+    }
+
+
+def _ink_mask(gray):
+    """Strong edges only: text strokes, not the faint fills and borders of buttons."""
+    import numpy as np
+
+    pixels = gray.astype(np.int16)
+    dx = np.abs(np.diff(pixels, axis=1, prepend=pixels[:, :1]))
+    dy = np.abs(np.diff(pixels, axis=0, prepend=pixels[:1, :]))
+    return np.maximum(dx, dy) > 60
+
+
+def _xy_cut(mask, top: int, left: int, out: list[Rect], depth: int = 0) -> list[Rect]:
+    """Split the ink at runs of more than 2 empty rows or columns; return each piece's tight box."""
+    import numpy as np
+
+    rows = np.flatnonzero(mask.any(axis=1))
+    if rows.size == 0 or depth > 40:
+        return out
+    cols = np.flatnonzero(mask.any(axis=0))
+    mask = mask[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1]
+    top, left = top + int(rows[0]), left + int(cols[0])
+    for axis in (0, 1):
+        filled = np.flatnonzero(mask.any(axis=1 - axis))
+        breaks = np.flatnonzero(np.diff(filled) > 2)
+        if breaks.size:
+            starts = np.concatenate(([filled[0]], filled[breaks + 1]))
+            ends = np.concatenate((filled[breaks], [filled[-1]]))
+            for start, end in zip(starts.tolist(), ends.tolist(), strict=True):
+                if axis == 0:
+                    _xy_cut(mask[start:end + 1, :], top + start, left, out, depth + 1)
+                else:
+                    _xy_cut(mask[:, start:end + 1], top, left + start, out, depth + 1)
+            return out
+    out.append((left, top, left + mask.shape[1], top + mask.shape[0]))
+    return out
+
+
+def _overlaps(a: Rect, b: Rect) -> bool:
+    return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
+
+
+def _merge_close(boxes: list[Rect]) -> list[Rect]:
+    """Join the pieces of one character or short label, such as the strokes of a ÷ or ± sign."""
+    merged: list[Rect] = []
+    for box in sorted(boxes):
+        for index, other in enumerate(merged):
+            height = max(box[3] - box[1], other[3] - other[1])
+            same_line = min(box[3], other[3]) - max(box[1], other[1]) > -0.2 * height
+            if same_line and box[0] - other[2] < 0.35 * height and box[0] >= other[0]:
+                merged[index] = (min(box[0], other[0]), min(box[1], other[1]), max(box[2], other[2]), max(box[3], other[3]))
+                break
+        else:
+            merged.append(box)
+    return merged
+
+
+def _lone_candidates(gray, words: list[_Word]) -> list[Rect]:
+    """Boxes of lone characters the first reading skipped, in reading order."""
+    low, high = _LONE_HEIGHT
+    read = [(x - 2, y - 2, x + width + 2, y + height + 2) for _text, x, y, width, height in words]
+    # A piece inside a word already read, or taller than any character, can't become one.
+    pieces = [
+        box for box in _xy_cut(_ink_mask(gray), 0, 0, [])
+        if box[3] - box[1] <= high and not any(_overlaps(box, other) for other in read)
+    ]
+    candidates = []
+    for box in _merge_close(pieces):
+        width, height = box[2] - box[0], box[3] - box[1]
+        if low <= height <= high and 2 <= width <= 2.5 * height and not any(_overlaps(box, other) for other in read):
+            candidates.append(box)
+    candidates.sort(key=lambda box: (box[1] // 8, box[0]))
+    return candidates[:_LONE_MAX]
+
+
+def _lone_crop(gray, box: Rect):
+    """One character, dark on light with full contrast, with a 1 px margin."""
+    import numpy as np
+    from PIL import Image, ImageOps
+
+    left, top, right, bottom = box
+    pixels = np.ascontiguousarray(gray[max(0, top - 1):bottom + 1, max(0, left - 1):right + 1])
+    crop = Image.fromarray(pixels)
+    if np.median(np.concatenate((pixels[0], pixels[-1]))) < 128:
+        crop = ImageOps.invert(crop)
+    return ImageOps.autocontrast(crop)
+
+
+def _height_groups(candidates: list[Rect]) -> list[list[int]]:
+    """Candidates of similar height, each group read as its own row.
+
+    One tall box (Calculator's = key, whose outline encloses its glyph) would
+    otherwise shrink every digit in the row past reading.
+    """
+    order = sorted(range(len(candidates)), key=lambda i: candidates[i][3] - candidates[i][1])
+    groups: list[list[int]] = []
+    for index in order:
+        height = candidates[index][3] - candidates[index][1]
+        if groups and height <= 1.5 * (candidates[groups[-1][0]][3] - candidates[groups[-1][0]][1]):
+            groups[-1].append(index)
+        else:
+            groups.append([index])
+    return [sorted(group, key=lambda i: (candidates[i][1] // 8, candidates[i][0])) for group in groups]
+
+
+def _read_row(crops: list, read: Callable, spacing: int) -> list[tuple[int, str]]:
+    """Set the crops in one row, enlarge it 2x, read it, and give each word to the crop it came from."""
+    from PIL import Image
+
+    height = max(crop.height for crop in crops)
+    width = sum(crop.width for crop in crops) + spacing * (len(crops) - 1) + 2 * _LONE_MARGIN
+    row = Image.new("L", (width, height + 2 * _LONE_MARGIN), 255)
+    spans = []
+    x = _LONE_MARGIN
+    for crop in crops:
+        row.paste(crop, (x, _LONE_MARGIN + (height - crop.height) // 2))
+        spans.append((x, x + crop.width))
+        x += crop.width + spacing
+    row = row.resize((row.width * 2, row.height * 2), Image.LANCZOS)
+    found = []
+    for line in read(row):
+        for text, word_x, _word_y, word_width, _word_height in line:
+            start, end = word_x / 2, (word_x + word_width) / 2
+            hits = [index for index, (left, right) in enumerate(spans) if min(end, right) > max(start, left)]
+            if len(hits) > 1:
+                continue  # one reading across several characters can't be trusted
+            if not hits:
+                centre = (start + end) / 2
+                nearest = min(range(len(spans)), key=lambda index: abs(sum(spans[index]) / 2 - centre))
+                if not spans[nearest][0] - spacing / 2 <= centre <= spans[nearest][1] + spacing / 2:
+                    continue
+                hits = [nearest]
+            found.append((hits[0], text))
+    return found
+
+
+def _lone_found(texts: dict[int, list[str]], wanted: dict[str, str]) -> dict[int, str]:
+    """The readings that are wanted labels, by candidate, spelled as the plan spells them."""
+    found = {}
+    for index, parts in texts.items():
+        key = label_key("".join(parts))
+        # The English engine reads a lone 0 as the letter o.
+        if key == "o" and "0" in wanted and "o" not in wanted:
+            key = "0"
+        if key in wanted:
+            found[index] = wanted[key]
+    return found
+
+
+def lone_labels(frame: Frame, words: list[_Word], read: Callable, *, wanted: dict[str, str]) -> list[Label]:
+    """Find the wanted short labels among lone characters the first reading skipped.
+
+    ``words`` are the first reading's words and ``read`` reads a PIL picture with
+    the same engine, returning its lines of words. ``wanted`` maps label keys to
+    the plan's spelling. Only readings that match a wanted label are returned,
+    spelled as the plan spells them ("C", not the "c" the engine reads).
+    """
+    import numpy as np
+    from PIL import Image
+
+    gray = np.asarray(Image.frombytes("RGB", frame.size, frame.pixels, "raw", "BGRX").convert("L"))
+    candidates = _lone_candidates(gray, words)
+    texts: dict[int, list[str]] = {}
+    for group in _height_groups(candidates):
+        crops = {index: _lone_crop(gray, candidates[index]) for index in group}
+        for factor in _LONE_SPACINGS:
+            unread = [index for index in group if index not in texts]
+            if not unread or len(set(_lone_found(texts, wanted).values())) == len(wanted):
+                break
+            # Each character left unread sits between ones already read: the engine
+            # skips a character standing alone, and a symbol such as + or an icon
+            # can make it skip its neighbours.
+            read_ones = [index for index in group if index in texts]
+            order = []
+            for position, index in enumerate(unread):
+                order += read_ones[position:position + 1] + [index]
+            order += read_ones[len(unread):]
+            spacing = max(6, int(factor * max(crops[index].height for index in order)))
+            readings: dict[int, list[str]] = {}
+            start = 0
+            while start < len(order):
+                end, width = start, 2 * _LONE_MARGIN
+                while end < len(order) and (end == start or width + crops[order[end]].width + spacing <= _LONE_ROW_WIDTH):
+                    width += crops[order[end]].width + spacing
+                    end += 1
+                row = order[start:end]
+                for position, text in _read_row([crops[index] for index in row], read, spacing):
+                    readings.setdefault(row[position], []).append(text)
+                start = end
+            for index in unread:
+                if index in readings:
+                    texts[index] = readings[index]
+    found = _lone_found(texts, wanted)
+    order = sorted(found, key=lambda index: (candidates[index][1] // 8, candidates[index][0]))
+    return [Label(found[index], _screen_box(frame, *candidates[index])) for index in order]
 
 
 def _is_english(tag: str) -> bool:
@@ -760,22 +1076,43 @@ class WindowsOcr:
     def prewarm(self) -> None:
         self._load()
 
-    def recognize(self, frame: Frame, *, english: bool = True) -> list[Label]:
+    @staticmethod
+    def _read(engine, pixels: bytes, size: tuple[int, int]) -> list[list[_Word]]:
+        from winrt.windows.graphics.imaging import BitmapPixelFormat, SoftwareBitmap
+
+        bitmap = SoftwareBitmap.create_copy_from_buffer(pixels, BitmapPixelFormat.BGRA8, *size)
+        try:
+            return _ocr_lines(engine.recognize_async(bitmap).get())
+        finally:
+            bitmap.close()
+
+    def recognize(self, frame: Frame, *, english: bool = True, wanted: Iterable[str] = ()) -> list[Label]:
+        """Read the frame's labels.
+
+        ``wanted`` holds the labels the guide is looking for. When one of one or
+        two characters is missing, lone characters are read in a second pass.
+        """
         try:
             profile, english_engine = self._load()
-            from winrt.windows.graphics.imaging import BitmapPixelFormat, SoftwareBitmap
-
             engine = english_engine if english and english_engine is not None else profile
-            width, height = frame.size
-            bitmap = SoftwareBitmap.create_copy_from_buffer(frame.pixels, BitmapPixelFormat.BGRA8, width, height)
-            try:
-                result = engine.recognize_async(bitmap).get()
-            finally:
-                bitmap.close()
+            lines = self._read(engine, frame.pixels, frame.size)
         except Exception:
             self.close()
             raise
-        return _labels(_ocr_lines(result), frame)
+        labels = _labels(lines, frame)
+        missing = short_missing(wanted, labels)
+        if not missing:
+            return labels
+        try:
+            extra = lone_labels(
+                frame, [word for line in lines for word in line],
+                lambda row: self._read(engine, row.convert("RGBA").tobytes("raw", "BGRA"), row.size),
+                wanted=missing,
+            )
+        except Exception:
+            log.warning("Screen guide could not read lone characters", exc_info=True)
+            return labels
+        return labels[:MAX_ROWS - len(extra)] + extra
 
     def close(self) -> None:
         self._engines = None

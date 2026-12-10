@@ -556,7 +556,7 @@ def test_blank_pictures_are_retried_for_about_two_seconds_then_not_found(guide, 
     guide.start(target, PLAN, lambda: None)
     blank = Frame(pixel * 64, (8, 8), (100, 100), (1.0, 1.0))
     monkeypatch.setattr(module, "grab", lambda _surface, _covered=(): blank)
-    monkeypatch.setattr(guide.ocr, "recognize", lambda _frame, english=True: [])
+    monkeypatch.setattr(guide.ocr, "recognize", lambda _frame, english=True, wanted=(): [])
 
     results = [_capture_once(guide, target) for _ in range(module._EMPTY_RETRIES + 1)]
 
