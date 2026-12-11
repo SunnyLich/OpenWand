@@ -27,16 +27,10 @@ PySide6>=6.11.0           # overlay window + system tray; also the screen guide'
 ziamath==0.13             # pure-Python LaTeX-to-SVG equation rendering
 
 # --- Screen guide text reader (Windows only) ---
-# The screen guide reads the labels in the guided app's window with the OCR engine
-# built into Windows (Windows.Media.Ocr), called inside OpenWand through these
-# pywinrt packages: no PowerShell or other helper process, and the pixels stay in
-# this process. They also pull in winrt-Windows.Foundation,
-# winrt-Windows.Foundation.Collections and winrt-Windows.Storage.Streams (types the
-# OCR calls hand back) and typing_extensions; those need no entry of their own.
-winrt-runtime>=4.2.1,<5; sys_platform == "win32"                          # pywinrt core; its PyInstaller hook bundles the packages below into the Windows build
-winrt-Windows.Media.Ocr>=4!10.0.28000.2957; sys_platform == "win32"         # screen guide: the OCR engine that reads the app's labels and their positions
-winrt-Windows.Graphics.Imaging>=4!10.0.28000.2957; sys_platform == "win32"  # screen guide: hands the captured pixels to the OCR engine (SoftwareBitmap)
-winrt-Windows.Globalization>=4!10.0.28000.2957; sys_platform == "win32"     # screen guide: OCR languages (English labels vs the user's Windows languages)
+# No package: the screen guide calls the OCR engine built into Windows
+# (Windows.Media.Ocr) through ctypes and Windows' own combase.dll
+# (core/platform/windows_ocr.py). The pywinrt packages used before were dropped
+# because Smart App Control blocks their unsigned native module in a source checkout.
 
 # --- Memory ---
 

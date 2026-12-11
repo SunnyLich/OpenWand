@@ -1,11 +1,13 @@
 """Screen guide on Windows: read only the app's own pixels, clicks, capture blocking and the text reader."""
 from __future__ import annotations
 
+import ctypes
 import sys
 import types
 
 import pytest
 
+from core.platform import windows_ocr
 from core.platform import windows_screen_guide as capture
 from core.platform.windows_screen_guide import OtherWindow, Surface, blank_areas, covering_areas
 
@@ -198,78 +200,39 @@ def test_capture_is_blocked_only_by_the_display_affinity_of_the_window_read(monk
     assert target.capture_blocked(Surface(71, (10, 10, 200, 300), False)) is False
 
 
-# --- Text reader: Windows.Media.Ocr through pywinrt, in this process ---
-
-def _word(text, x, y, width, height):
-    return types.SimpleNamespace(text=text, bounding_rect=types.SimpleNamespace(x=x, y=y, width=width, height=height))
-
+# --- Text reader: Windows.Media.Ocr through ctypes, in this process ---
 
 class _FakeEngine:
     def __init__(self, *lines, fail=False):
         self.lines = lines
         self.fail = fail
-        self.read = []
+        self.reads = []
+        self.released = 0
 
-    def recognize_async(self, bitmap):
-        self.read.append(bitmap)
+    def read(self, pixels, size):
+        self.reads.append((pixels, size))
         if self.fail:
             raise OSError("The OCR engine failed.")
-        result = types.SimpleNamespace(lines=[types.SimpleNamespace(words=list(words)) for words in self.lines])
-        return types.SimpleNamespace(get=lambda: result)
+        return [list(line) for line in self.lines]
+
+    def release(self):
+        self.released += 1
 
 
 @pytest.fixture
-def fake_winrt(monkeypatch):
-    """Stand-ins for the pywinrt modules the reader imports, so this runs on any machine."""
+def fake_ocr(monkeypatch):
+    """Stand-ins for the bridge's engines, so this runs on any machine."""
     state = types.SimpleNamespace(
-        english=_FakeEngine([_word("Export", 10.4, 4.0, 50.0, 12.0), _word("as", 64.0, 4.0, 14.0, 12.0)]),
-        profile=_FakeEngine([_word("Exportar", 10.0, 4.0, 60.0, 12.0)]),
-        languages=["zh-Hant-HK", "en-US"],
-        created=0,
-        bitmaps=[],
+        english=_FakeEngine([("Export", 10, 4, 50, 12), ("as", 64, 4, 14, 12)]),
+        profile=_FakeEngine([("Exportar", 10, 4, 60, 12)]),
+        loads=0,
     )
 
-    class SoftwareBitmap:
-        def __init__(self, pixels, pixel_format, size):
-            self.pixels, self.pixel_format, self.size, self.closed = pixels, pixel_format, size, False
+    def load_engines():
+        state.loads += 1
+        return state.profile or state.english, state.english
 
-        @classmethod
-        def create_copy_from_buffer(cls, pixels, pixel_format, width, height):
-            state.bitmaps.append(cls(bytes(pixels), pixel_format, (width, height)))
-            return state.bitmaps[-1]
-
-        def close(self):
-            self.closed = True
-
-    class OcrEngineStatics:
-        @property
-        def available_recognizer_languages(self):
-            return [types.SimpleNamespace(language_tag=tag) for tag in state.languages]
-
-        def try_create_from_language(self, language):
-            state.created += 1
-            return state.english if language.language_tag.startswith("en") else None
-
-        def try_create_from_user_profile_languages(self):
-            state.created += 1
-            return state.profile
-
-    def module(name, **attributes):
-        result = types.ModuleType(name)
-        result.__dict__.update(attributes)
-        monkeypatch.setitem(sys.modules, name, result)
-
-    module("winrt")
-    module("winrt.runtime", ApartmentType=types.SimpleNamespace(MULTI_THREADED=1), init_apartment=lambda _kind: None)
-    module("winrt.windows")
-    module("winrt.windows.globalization")
-    module("winrt.windows.media")
-    module("winrt.windows.media.ocr", OcrEngine=OcrEngineStatics())
-    module("winrt.windows.graphics")
-    module(
-        "winrt.windows.graphics.imaging",
-        SoftwareBitmap=SoftwareBitmap, BitmapPixelFormat=types.SimpleNamespace(BGRA8="BGRA8"),
-    )
+    monkeypatch.setattr(windows_ocr, "load_engines", load_engines)
     return state
 
 
@@ -280,59 +243,187 @@ FRAME = capture.Frame(b"\x00\x00\x00\xff" * 4, (2, 2), (100, 200), (1.0, 1.0))
     (True, [capture.Label("Export as", (110, 204, 178, 216))]),
     (False, [capture.Label("Exportar", (110, 204, 170, 216))]),
 ])
-def test_text_reader_uses_english_or_the_users_languages_in_process(fake_winrt, english, labels):
-    ocr = capture.WindowsOcr()
+def test_text_reader_uses_english_or_the_users_languages_in_process(fake_ocr, english, labels):
+    assert capture.WindowsOcr().recognize(FRAME, english=english) == labels
 
-    assert ocr.recognize(FRAME, english=english) == labels
-
-    [bitmap] = fake_winrt.bitmaps
-    assert (bitmap.pixels, bitmap.pixel_format, bitmap.size) == (FRAME.pixels, "BGRA8", (2, 2))
-    assert bitmap.closed
-    assert (fake_winrt.english if english else fake_winrt.profile).read == [bitmap]
+    used, other = (fake_ocr.english, fake_ocr.profile) if english else (fake_ocr.profile, fake_ocr.english)
+    assert used.reads == [(FRAME.pixels, (2, 2))]
+    assert other.reads == []
 
 
-def test_text_reader_uses_the_users_languages_when_no_english_engine_is_installed(fake_winrt):
-    fake_winrt.languages = ["zh-Hant-HK"]
-
-    assert [label.text for label in capture.WindowsOcr().recognize(FRAME, english=True)] == ["Exportar"]
-
-
-def test_text_reader_reports_when_windows_has_no_ocr_language(fake_winrt):
-    fake_winrt.languages = []
-    fake_winrt.profile = None
-
-    with pytest.raises(RuntimeError, match="No Windows OCR language"):
-        capture.WindowsOcr().prewarm()
-
-
-def test_text_reader_loads_its_engines_once_and_close_releases_them(fake_winrt):
+def test_text_reader_loads_its_engines_once_and_close_releases_them(fake_ocr):
     ocr = capture.WindowsOcr()
     ocr.prewarm()
     ocr.prewarm()
     ocr.recognize(FRAME)
-    assert fake_winrt.created == 2  # one English engine, one for the user's languages
+    assert fake_ocr.loads == 1
 
     ocr.close()
+    assert (fake_ocr.english.released, fake_ocr.profile.released) == (1, 1)
+    ocr.close()
+    assert (fake_ocr.english.released, fake_ocr.profile.released) == (1, 1)
     ocr.recognize(FRAME)
-    assert fake_winrt.created == 4
+    assert fake_ocr.loads == 2
 
 
-def test_a_failed_reading_frees_the_picture_and_starts_fresh_next_time(fake_winrt):
-    fake_winrt.english.fail = True
+def test_one_engine_serving_both_is_released_once(fake_ocr):
+    fake_ocr.profile = None  # none of the user's languages can be read: English serves both
+    ocr = capture.WindowsOcr()
+
+    assert [label.text for label in ocr.recognize(FRAME, english=False)] == ["Export as"]
+    ocr.close()
+
+    assert fake_ocr.english.released == 1
+
+
+def test_a_failed_reading_releases_the_engines_and_starts_fresh_next_time(fake_ocr):
+    fake_ocr.english.fail = True
     ocr = capture.WindowsOcr()
 
     with pytest.raises(OSError):
         ocr.recognize(FRAME)
 
-    assert [bitmap.closed for bitmap in fake_winrt.bitmaps] == [True]
-    fake_winrt.english.fail = False
+    assert (fake_ocr.english.released, fake_ocr.profile.released) == (1, 1)
+    fake_ocr.english.fail = False
     assert ocr.recognize(FRAME)
-    assert fake_winrt.created == 4
+    assert fake_ocr.loads == 2
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows OCR is Windows-only")
+@pytest.mark.parametrize(("languages", "profile", "chosen"), [
+    (["zh-Hant-HK", "en-US"], "zh engine", ("zh engine", "en-US engine")),
+    (["zh-Hant-HK"], "zh engine", ("zh engine", None)),
+    # None of the user's languages can be read: English reads for both.
+    (["en-GB"], None, ("en-GB engine", "en-GB engine")),
+    (["EN"], "fr engine", ("fr engine", "EN engine")),
+    (["eng", "fr-FR"], "fr engine", ("fr engine", None)),  # not an English tag
+])
+def test_engines_are_chosen_for_english_and_the_users_languages(languages, profile, chosen):
+    engines = windows_ocr._choose_engines([(tag, tag) for tag in languages], lambda tag: f"{tag} engine", lambda: profile)
+
+    assert engines == chosen
+
+
+def test_an_english_language_windows_cannot_create_an_engine_for_is_skipped():
+    assert windows_ocr._choose_engines([("en-US", "en-US")], lambda _tag: None, lambda: "zh engine") == ("zh engine", None)
+
+
+def test_text_reader_reports_when_windows_has_no_ocr_language():
+    with pytest.raises(RuntimeError, match="No Windows OCR language"):
+        windows_ocr._choose_engines([], lambda _tag: "engine", lambda: None)
+
+
+@pytest.mark.parametrize(("pixels", "size"), [(b"\x00" * 15, (2, 2)), (b"", (0, 0)), (b"\x00" * 16, (4, 2))])
+def test_the_bridge_refuses_pixels_that_dont_make_the_picture(pixels, size):
+    engine = windows_ocr.OcrEngine(windows_ocr._Object(ctypes.c_void_p()))
+
+    with pytest.raises(ValueError, match="BGRA picture"):
+        engine.read(pixels, size)
+
+
+def test_nothing_imports_pywinrt_or_lists_its_packages():
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    importing = [
+        str(path.relative_to(root))
+        for folder in ("core", "ui", "runtime", "scripts", "packaging")
+        for path in (root / folder).rglob("*.py")
+        if re.search(r"^\s*(import|from)\s+winrt\b", path.read_text(encoding="utf-8-sig", errors="replace"), re.MULTILINE)
+    ]
+    listing = [
+        name for name in ("requirements/requirements.txt", "requirements/requirements-windows.lock", "pyproject.toml")
+        if (root / name).exists()
+        and re.search(r"^\s*winrt", (root / name).read_text(encoding="utf-8"), re.MULTILINE | re.IGNORECASE)
+    ]
+
+    assert (importing, listing) == ([], [])
+
+
+def _on_a_worker(function, *args, **kwargs):
+    """Run on a worker thread, as the guide does: the bridge joins that thread to the multithreaded apartment."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        return worker.submit(function, *args, **kwargs).result(timeout=60)
+
+
+def _need_windows_ocr():
+    if sys.platform != "win32":
+        pytest.skip("Windows OCR is Windows-only")
+    if not _on_a_worker(windows_ocr.recognizer_languages):
+        pytest.skip("No Windows OCR language is installed")
+
+
+def _picture(image):
+    return image.convert("RGBA").tobytes("raw", "BGRA"), image.size
+
+
+def test_the_bridge_reads_a_drawn_word_with_its_box():
+    _need_windows_ocr()
+    from pathlib import Path
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    font = Path("C:/Windows/Fonts/segoeui.ttf")
+    if not font.exists():
+        pytest.skip("Segoe UI is not installed")
+    image = Image.new("RGB", (400, 140), "white")
+    ImageDraw.Draw(image).text((40, 30), "Export", font=ImageFont.truetype(str(font), 24), fill="black")
+    ink = Image.eval(image.convert("L"), lambda value: 255 - value).getbbox()
+
+    def read():
+        profile, english = windows_ocr.load_engines()
+        try:
+            return (english or profile).read(*_picture(image))
+        finally:
+            profile.release()
+            if english is not None and english is not profile:
+                english.release()
+
+    [[(text, x, y, width, height)]] = _on_a_worker(read)
+
+    assert text == "Export"
+    assert all(abs(a - b) <= 3 for a, b in zip((x, y, x + width, y + height), ink, strict=True)), (x, y, width, height, ink)
+
+
+def test_the_bridge_cancels_a_reading_that_runs_too_long_and_a_fresh_engine_reads_at_once():
+    _need_windows_ocr()
+    from pathlib import Path
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    font = Path("C:/Windows/Fonts/segoeui.ttf")
+    if not font.exists():
+        pytest.skip("Segoe UI is not installed")
+    image = Image.new("RGB", (3000, 2000), "white")
+    draw = ImageDraw.Draw(image)
+    face = ImageFont.truetype(str(font), 22)
+    for row in range(60):
+        draw.text((20, 10 + row * 32), "The quick brown fox jumps over the lazy dog " * 4, font=face, fill="black")
+
+    def read():
+        profile, english = windows_ocr.load_engines()
+        try:
+            with pytest.raises(TimeoutError):
+                (english or profile).read(*_picture(image), timeout=0)
+        finally:
+            profile.release()
+            if english is not None and english is not profile:
+                english.release()
+        profile, english = windows_ocr.load_engines()
+        try:
+            return (english or profile).read(*_picture(image))
+        finally:
+            profile.release()
+            if english is not None and english is not profile:
+                english.release()
+
+    assert len(_on_a_worker(read)) == 60
+
+
 def test_windows_ocr_reads_a_rendered_window_on_a_worker_thread():
-    pytest.importorskip("winrt.windows.media.ocr")
+    _need_windows_ocr()
     from concurrent.futures import ThreadPoolExecutor
     from pathlib import Path
 
@@ -354,6 +445,7 @@ def test_windows_ocr_reads_a_rendered_window_on_a_worker_thread():
 
     labels = {row.text: row.box for row in rows}
     assert "Export as PDF" in labels
+    assert not [name for name in sys.modules if name == "winrt" or name.startswith("winrt.")]
     left, top, right, bottom = labels["Export as PDF"]
     assert 1000 < left < right < 1700 and 500 < top < bottom < 560
 
@@ -487,7 +579,7 @@ def test_a_tall_outlined_key_is_read_in_its_own_row():
     (["7"], True),
     (["7", "Export as"], True),
 ])
-def test_the_lone_pass_runs_only_for_a_missing_short_label(fake_winrt, monkeypatch, wanted, runs):
+def test_the_lone_pass_runs_only_for_a_missing_short_label(fake_ocr, monkeypatch, wanted, runs):
     calls = []
 
     def lone_labels(frame, words, read, *, wanted):
@@ -502,13 +594,18 @@ def test_the_lone_pass_runs_only_for_a_missing_short_label(fake_winrt, monkeypat
     assert [label.text for label in labels] == (["Export as", "7"] if runs else ["Export as"])
 
 
-def test_a_failing_lone_pass_keeps_the_first_reading(fake_winrt, monkeypatch):
+def test_a_failing_lone_pass_keeps_the_first_reading_and_starts_fresh_next_time(fake_ocr, monkeypatch):
     def lone_labels(*_args, **_kwargs):
-        raise ValueError("bad picture")
+        raise TimeoutError("Windows OCR did not finish within 10 s")
 
     monkeypatch.setattr(capture, "lone_labels", lone_labels)
+    ocr = capture.WindowsOcr()
 
-    assert [label.text for label in capture.WindowsOcr().recognize(FRAME, wanted=["7"])] == ["Export as"]
+    assert [label.text for label in ocr.recognize(FRAME, wanted=["7"])] == ["Export as"]
+    # A reading that timed out may still hold the engine.
+    assert fake_ocr.english.released == 1
+    ocr.recognize(FRAME)
+    assert fake_ocr.loads == 2
 
 
 def _keypad(dark):
@@ -546,10 +643,9 @@ def _read_on_a_worker(ocr, frame, **options):
             worker.submit(ocr.close).result()
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows OCR is Windows-only")
 @pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
 def test_windows_ocr_finds_calculator_keys_that_stand_alone(dark):
-    pytest.importorskip("winrt.windows.media.ocr")
+    _need_windows_ocr()
     image, keys = _keypad(dark)
     origin = (1000, 500)
     frame = capture.Frame(image.convert("RGBA").tobytes("raw", "BGRA"), image.size, origin, (1.0, 1.0))

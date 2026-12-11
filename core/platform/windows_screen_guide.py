@@ -12,6 +12,7 @@ from ctypes import wintypes
 from dataclasses import dataclass
 from itertools import pairwise
 
+from core.platform import windows_ocr
 from core.screen_guide import MAX_ROWS, label_key
 
 log = logging.getLogger(__name__)
@@ -670,7 +671,7 @@ def grab(surface: Surface, covered: Sequence[Rect] = ()) -> Frame:
     )
 
 
-type _Word = tuple[str, int, int, int, int]  # text, x, y, width, height in the picture's pixels
+type _Word = windows_ocr.Word  # text, x, y, width, height in the picture's pixels
 
 
 def _screen_box(frame: Frame, left: float, top: float, right: float, bottom: float) -> Rect:
@@ -1011,80 +1012,30 @@ def lone_labels(frame: Frame, words: list[_Word], read: Callable, *, wanted: dic
     return [Label(found[index], _screen_box(frame, *candidates[index])) for index in order]
 
 
-def _is_english(tag: str) -> bool:
-    tag = tag.lower()
-    return tag == "en" or tag.startswith("en-")
-
-
-def _ocr_lines(result) -> list[list[tuple[str, int, int, int, int]]]:
-    """Each OCR line as (text, x, y, width, height) words, in the picture's pixels."""
-    lines = []
-    for line in result.lines:
-        words = []
-        for word in line.words:
-            box = word.bounding_rect
-            words.append((word.text, round(box.x), round(box.y), round(box.width), round(box.height)))
-        lines.append(words)
-    return lines
-
-
 class WindowsOcr:
     """Read text with Windows' built-in OCR engine (Windows.Media.Ocr), in this process.
 
-    The pywinrt ``winrt-*`` packages call the engine directly, so no helper
-    process starts and the pixels never leave OpenWand. Calls come from the
-    guide's single OCR worker thread, never the UI thread, and one at a time,
-    as the engine allows only one recognition at once. ``prewarm`` loads the
-    engines while the user reads the permission prompt; ``close`` drops them
-    so Windows can unload the recognizer while no guide runs.
+    The engine is called through ctypes and Windows' own combase.dll
+    (core/platform/windows_ocr.py): no helper process starts, no third-party
+    native module loads (Smart App Control blocks unsigned ones), and the
+    pixels never leave OpenWand. Calls come from the guide's single OCR worker
+    thread, one at a time, as an engine reads one picture at once.
+    ``prewarm`` loads the engines while the user reads the permission prompt;
+    ``close`` releases them so Windows can unload the recognizer while no
+    guide runs.
     """
 
     def __init__(self) -> None:
-        # (engine for the user's profile languages, English engine or None)
-        self._engines: tuple[object, object | None] | None = None
-        self._apartment_thread: int | None = None
+        # (engine for the user's profile languages, English engine or None); they may be one engine.
+        self._engines: tuple[windows_ocr.OcrEngine, windows_ocr.OcrEngine | None] | None = None
 
-    def _join_apartment(self) -> None:
-        if self._apartment_thread == threading.get_ident():
-            return
-        from winrt.runtime import ApartmentType, init_apartment
-
-        try:
-            init_apartment(ApartmentType.MULTI_THREADED)
-        except OSError:
-            pass  # This thread already belongs to an apartment; WinRT works from either kind.
-        self._apartment_thread = threading.get_ident()
-
-    def _load(self) -> tuple[object, object | None]:
-        self._join_apartment()
-        if self._engines is not None:
-            return self._engines
-        import winrt.windows.globalization  # noqa: F401  # the language objects the engine lists
-        from winrt.windows.media.ocr import OcrEngine
-
-        english_language = next(
-            (language for language in OcrEngine.available_recognizer_languages if _is_english(language.language_tag)),
-            None,
-        )
-        english = OcrEngine.try_create_from_language(english_language) if english_language is not None else None
-        profile = OcrEngine.try_create_from_user_profile_languages() or english
-        if profile is None:
-            raise RuntimeError("No Windows OCR language is installed.")
-        self._engines = (profile, english)
+    def _load(self) -> tuple[windows_ocr.OcrEngine, windows_ocr.OcrEngine | None]:
+        if self._engines is None:
+            self._engines = windows_ocr.load_engines()
         return self._engines
 
     def prewarm(self) -> None:
         self._load()
-
-    @staticmethod
-    def _read(engine, pixels: bytes, size: tuple[int, int]) -> list[list[_Word]]:
-        from winrt.windows.graphics.imaging import BitmapPixelFormat, SoftwareBitmap
-
-        bitmap = SoftwareBitmap.create_copy_from_buffer(pixels, BitmapPixelFormat.BGRA8, *size)
-        try:
-            return _ocr_lines(engine.recognize_async(bitmap).get())
-        finally:
-            bitmap.close()
 
     def recognize(self, frame: Frame, *, english: bool = True, wanted: Iterable[str] = ()) -> list[Label]:
         """Read the frame's labels.
@@ -1095,7 +1046,7 @@ class WindowsOcr:
         try:
             profile, english_engine = self._load()
             engine = english_engine if english and english_engine is not None else profile
-            lines = self._read(engine, frame.pixels, frame.size)
+            lines = engine.read(frame.pixels, frame.size)
         except Exception:
             self.close()
             raise
@@ -1106,13 +1057,19 @@ class WindowsOcr:
         try:
             extra = lone_labels(
                 frame, [word for line in lines for word in line],
-                lambda row: self._read(engine, row.convert("RGBA").tobytes("raw", "BGRA"), row.size),
+                lambda row: engine.read(row.convert("RGBA").tobytes("raw", "BGRA"), row.size),
                 wanted=missing,
             )
         except Exception:
             log.warning("Screen guide could not read lone characters", exc_info=True)
+            self.close()  # a reading that timed out may still hold the engine; start fresh next time
             return labels
         return labels[:MAX_ROWS - len(extra)] + extra
 
     def close(self) -> None:
-        self._engines = None
+        engines, self._engines = self._engines, None
+        if engines is not None:
+            profile, english = engines
+            profile.release()
+            if english is not None and english is not profile:
+                english.release()
