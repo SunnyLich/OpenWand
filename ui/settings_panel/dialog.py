@@ -10481,9 +10481,10 @@ class SettingsDialog(QDialog):
             ).lower() == "true"
         )
         self._fields["PROMPT_INJECTION_WARN"].setEnabled(injection_protection)
-        screen_guide_warning = self._fields.get("SCREEN_GUIDE_WARNING")
-        if isinstance(screen_guide_warning, QCheckBox):
-            screen_guide_warning.setChecked(
+        # This field exists on Windows only. Asking for it elsewhere would build every
+        # later page now, in the middle of loading this one.
+        if sys.platform == "win32":
+            self._fields["SCREEN_GUIDE_WARNING"].setChecked(
                 self._env.get(
                     "SCREEN_GUIDE_WARNING",
                     str(getattr(cfg, "SCREEN_GUIDE_WARNING", True)),
