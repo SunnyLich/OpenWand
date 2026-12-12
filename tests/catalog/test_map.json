@@ -1189,7 +1189,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 8
+      "node_count": 9
     },
     {
       "path": "tests/test_autostart.py",

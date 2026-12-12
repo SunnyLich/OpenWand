@@ -1,5 +1,6 @@
 """Tests for test audio stream."""
 
+import sys
 import unittest
 from unittest import mock
 
@@ -216,6 +217,32 @@ class AudioStreamTests(unittest.TestCase):
         self.assertIsNone(audio._current_stop_event)
         self.assertEqual(done, [])
         self.assertTrue(stream.closed)
+
+    def test_a_machine_without_a_sound_server_counts_as_having_no_audio(self):
+        """PortAudio built for PulseAudio fails while sounddevice is being imported."""
+
+        class PortAudioError(Exception):
+            pass
+
+        class NoSoundServer:
+            def find_spec(self, name, path=None, target=None):
+                if name == "sounddevice":
+                    raise PortAudioError("PulseAudio_Initialize: Can't connect to server")
+                return None
+
+        missing = audio._MissingSoundDevice()
+        with mock.patch.object(audio, "sd", missing), \
+             mock.patch.object(audio, "_sd_loaded", False), \
+             mock.patch.object(audio, "_SD_IMPORT_ERROR", None), \
+             mock.patch.object(audio, "_macos_audio_enabled", return_value=True), \
+             mock.patch.dict(sys.modules), \
+             mock.patch.object(sys, "meta_path", [NoSoundServer(), *sys.meta_path]):
+            sys.modules.pop("sounddevice", None)
+
+            self.assertIs(audio._load_sounddevice_if_allowed(), missing)
+            self.assertIsInstance(audio._SD_IMPORT_ERROR, PortAudioError)
+            with self.assertRaises(ModuleNotFoundError):
+                audio.sd.RawOutputStream()
 
 
 if __name__ == "__main__":
