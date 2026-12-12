@@ -556,7 +556,7 @@ def test_blank_pictures_are_retried_for_about_two_seconds_then_not_found(guide, 
     guide.start(target, PLAN, lambda: None)
     blank = Frame(pixel * 64, (8, 8), (100, 100), (1.0, 1.0))
     monkeypatch.setattr(module, "grab", lambda _surface, _covered=(): blank)
-    monkeypatch.setattr(guide.ocr, "recognize", lambda _frame, english=True, wanted=(): [])
+    monkeypatch.setattr(guide.ocr, "recognize", lambda _frame, english=True: [])
 
     results = [_capture_once(guide, target) for _ in range(module._EMPTY_RETRIES + 1)]
 
@@ -575,3 +575,77 @@ def test_click_area_covers_button_padding_or_the_real_control(qt_app):
     assert left <= 100 - 12 and right >= 140 + 12
     assert top <= 200 - 7 and bottom >= 216 + 7
     assert click_area(label, (80, 190, 170, 230)) == (80, 190, 170, 230)
+
+
+# --- The reader runs inside ui_host ---
+
+_READ_LIKE_UI_HOST = """
+import os, sys, threading, time
+
+# ui_host's protocol thread spends its life blocked in this read. While it is, loading a
+# native module that touches stdin as it starts (numpy's OpenBLAS does) never returns,
+# and it holds Windows' loader lock: the whole UI freezes.
+threading.Thread(target=lambda: os.read(0, 1), daemon=True).start()
+time.sleep(0.5)
+
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+
+import mss
+from PIL import Image, ImageDraw
+
+from core.platform import windows_ocr
+from core.platform.windows_screen_guide import Surface, grab
+from ui.screen_guide import ScreenGuide
+
+class Shot:
+    def __init__(self, region):
+        image = Image.new("RGB", (region["width"], region["height"]), "white")
+        ImageDraw.Draw(image).text((40, 40), "7  C  Export", fill="black")
+        self.size, self.bgra = image.size, image.convert("RGBA").tobytes("raw", "BGRA")
+
+class Screen:
+    monitors = [{"left": 0, "top": 0, "width": 6000, "height": 1000}]
+    __enter__ = lambda self: self
+    __exit__ = lambda self, *_exc: False
+    grab = lambda self, region: Shot(region)
+
+mss.MSS = Screen
+
+class Engine:
+    read = lambda self, pixels, size: [[("Export", 10, 10, 50, 14)]]
+    release = lambda self: None
+
+guide = ScreenGuide(lambda *_args: None)
+try:
+    guide.executor.submit(guide.ocr.prewarm).result()
+except Exception:  # not Windows, or no Windows OCR language
+    windows_ocr.load_engines = lambda: (Engine(), None)
+# A plain read, one with a covered part, and one large enough to be scaled down.
+for box, covered in (((0, 0, 400, 200), []), ((0, 0, 400, 200), [(0, 0, 20, 20)]), ((0, 0, 5000, 200), [])):
+    frame = grab(Surface(1, box, False), covered)
+    guide.executor.submit(guide.ocr.recognize, frame, english=True).result()
+heavy = {"numpy", "scipy", "pandas", "torch", "cv2", "onnxruntime"} & set(sys.modules)
+print("heavy:", sorted(heavy), flush=True)
+os._exit(0)
+"""
+
+
+def test_reading_a_window_loads_no_heavy_native_module_and_never_waits_on_stdin():
+    import subprocess
+
+    child = subprocess.Popen(
+        [sys.executable, "-c", _READ_LIKE_UI_HOST],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
+    )
+    try:
+        # Not communicate(): it would close stdin and end the blocked read.
+        child.wait(timeout=90)
+        assert (child.stdout.read().strip(), child.returncode) == ("heavy: []", 0), child.stderr.read()
+    finally:
+        child.kill()
+        child.wait()
+        for pipe in (child.stdin, child.stdout, child.stderr):
+            pipe.close()

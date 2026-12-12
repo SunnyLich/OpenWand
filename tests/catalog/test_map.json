@@ -2787,7 +2787,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 69
+      "node_count": 70
     },
     {
       "path": "tests/test_screen_guide_screens.py",
@@ -3351,7 +3351,7 @@
         "windows"
       ],
       "schedule": "github-actions",
-      "node_count": 65
+      "node_count": 52
     },
     {
       "path": "tests/test_windows_uia_interaction.py",

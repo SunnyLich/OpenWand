@@ -609,11 +609,14 @@ class ScreenGuide(QObject):
             return
         self.token = uuid.uuid4().hex
         self.capture_covered = bool(frame.covered)
-        # The labels of this step and the next: what this reading looks for.
-        wanted = [label for step in self.steps[self.step:self.step + 2] for label in step["labels"]]
         # Match the planner's labels when the app uses English on a localized desktop.
-        english = all(char.isascii() for label in wanted for char in label if char.isalpha())
-        self.pending = (self.token, self.executor.submit(self.ocr.recognize, frame, english=english, wanted=wanted))
+        english = all(
+            char.isascii()
+            for step in self.steps[self.step:self.step + 2]
+            for label in step["labels"]
+            for char in label if char.isalpha()
+        )
+        self.pending = (self.token, self.executor.submit(self.ocr.recognize, frame, english=english))
         self._show_status(t("Looking for the next step…"))
 
     def _poll_ocr(self) -> None:

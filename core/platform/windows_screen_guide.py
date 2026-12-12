@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 
 from core.platform import windows_ocr
-from core.screen_guide import MAX_ROWS, label_key
+from core.screen_guide import MAX_ROWS
 
 log = logging.getLogger(__name__)
 
@@ -793,225 +793,6 @@ def _labels(lines: list, frame: Frame) -> list[Label]:
     return labels
 
 
-# --- Lone characters ---
-# Windows OCR skips characters that stand alone, such as the digits on
-# Calculator's keys, even enlarged. When the guide wants a label of one or two
-# characters that the first reading lacks, they are found from the picture's
-# own ink and read again, trimmed and set close together in one row.
-_LONE_HEIGHT = (8, 80)  # picture pixels
-_LONE_MAX = 80
-_LONE_MARGIN = 16
-_LONE_ROW_WIDTH = 4000  # before the 2x enlargement; the engine takes up to 10000 px
-# Space between characters, in character heights, tried in turn for the ones
-# still unread. Further apart (2 heights or more) both engines skip them again;
-# closer, the English engine may run them together ("789").
-_LONE_SPACINGS = (1.5, 1.25)
-
-
-def short_missing(wanted: Iterable[str], labels: Iterable[Label]) -> dict[str, str]:
-    """The wanted labels of one or two characters that the reading lacks, by label key."""
-    found = {label_key(label.text) for label in labels}
-    return {
-        key: text for text in wanted
-        if sum(not char.isspace() for char in text) <= 2 and (key := label_key(text)) and key not in found
-    }
-
-
-def _ink_mask(gray):
-    """Strong edges only: text strokes, not the faint fills and borders of buttons."""
-    import numpy as np
-
-    pixels = gray.astype(np.int16)
-    dx = np.abs(np.diff(pixels, axis=1, prepend=pixels[:, :1]))
-    dy = np.abs(np.diff(pixels, axis=0, prepend=pixels[:1, :]))
-    return np.maximum(dx, dy) > 60
-
-
-def _xy_cut(mask, top: int, left: int, out: list[Rect], depth: int = 0) -> list[Rect]:
-    """Split the ink at runs of more than 2 empty rows or columns; return each piece's tight box."""
-    import numpy as np
-
-    rows = np.flatnonzero(mask.any(axis=1))
-    if rows.size == 0 or depth > 40:
-        return out
-    cols = np.flatnonzero(mask.any(axis=0))
-    mask = mask[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1]
-    top, left = top + int(rows[0]), left + int(cols[0])
-    for axis in (0, 1):
-        filled = np.flatnonzero(mask.any(axis=1 - axis))
-        breaks = np.flatnonzero(np.diff(filled) > 2)
-        if breaks.size:
-            starts = np.concatenate(([filled[0]], filled[breaks + 1]))
-            ends = np.concatenate((filled[breaks], [filled[-1]]))
-            for start, end in zip(starts.tolist(), ends.tolist(), strict=True):
-                if axis == 0:
-                    _xy_cut(mask[start:end + 1, :], top + start, left, out, depth + 1)
-                else:
-                    _xy_cut(mask[:, start:end + 1], top, left + start, out, depth + 1)
-            return out
-    out.append((left, top, left + mask.shape[1], top + mask.shape[0]))
-    return out
-
-
-def _overlaps(a: Rect, b: Rect) -> bool:
-    return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
-
-
-def _merge_close(boxes: list[Rect]) -> list[Rect]:
-    """Join the pieces of one character or short label, such as the strokes of a ÷ or ± sign."""
-    merged: list[Rect] = []
-    for box in sorted(boxes):
-        for index, other in enumerate(merged):
-            height = max(box[3] - box[1], other[3] - other[1])
-            same_line = min(box[3], other[3]) - max(box[1], other[1]) > -0.2 * height
-            if same_line and box[0] - other[2] < 0.35 * height and box[0] >= other[0]:
-                merged[index] = (min(box[0], other[0]), min(box[1], other[1]), max(box[2], other[2]), max(box[3], other[3]))
-                break
-        else:
-            merged.append(box)
-    return merged
-
-
-def _lone_candidates(gray, words: list[_Word]) -> list[Rect]:
-    """Boxes of lone characters the first reading skipped, in reading order."""
-    low, high = _LONE_HEIGHT
-    read = [(x - 2, y - 2, x + width + 2, y + height + 2) for _text, x, y, width, height in words]
-    # A piece inside a word already read, or taller than any character, can't become one.
-    pieces = [
-        box for box in _xy_cut(_ink_mask(gray), 0, 0, [])
-        if box[3] - box[1] <= high and not any(_overlaps(box, other) for other in read)
-    ]
-    candidates = []
-    for box in _merge_close(pieces):
-        width, height = box[2] - box[0], box[3] - box[1]
-        if low <= height <= high and 2 <= width <= 2.5 * height and not any(_overlaps(box, other) for other in read):
-            candidates.append(box)
-    candidates.sort(key=lambda box: (box[1] // 8, box[0]))
-    return candidates[:_LONE_MAX]
-
-
-def _lone_crop(gray, box: Rect):
-    """One character, dark on light with full contrast, with a 1 px margin."""
-    import numpy as np
-    from PIL import Image, ImageOps
-
-    left, top, right, bottom = box
-    pixels = np.ascontiguousarray(gray[max(0, top - 1):bottom + 1, max(0, left - 1):right + 1])
-    crop = Image.fromarray(pixels)
-    if np.median(np.concatenate((pixels[0], pixels[-1]))) < 128:
-        crop = ImageOps.invert(crop)
-    return ImageOps.autocontrast(crop)
-
-
-def _height_groups(candidates: list[Rect]) -> list[list[int]]:
-    """Candidates of similar height, each group read as its own row.
-
-    One tall box (Calculator's = key, whose outline encloses its glyph) would
-    otherwise shrink every digit in the row past reading.
-    """
-    order = sorted(range(len(candidates)), key=lambda i: candidates[i][3] - candidates[i][1])
-    groups: list[list[int]] = []
-    for index in order:
-        height = candidates[index][3] - candidates[index][1]
-        if groups and height <= 1.5 * (candidates[groups[-1][0]][3] - candidates[groups[-1][0]][1]):
-            groups[-1].append(index)
-        else:
-            groups.append([index])
-    return [sorted(group, key=lambda i: (candidates[i][1] // 8, candidates[i][0])) for group in groups]
-
-
-def _read_row(crops: list, read: Callable, spacing: int) -> list[tuple[int, str]]:
-    """Set the crops in one row, enlarge it 2x, read it, and give each word to the crop it came from."""
-    from PIL import Image
-
-    height = max(crop.height for crop in crops)
-    width = sum(crop.width for crop in crops) + spacing * (len(crops) - 1) + 2 * _LONE_MARGIN
-    row = Image.new("L", (width, height + 2 * _LONE_MARGIN), 255)
-    spans = []
-    x = _LONE_MARGIN
-    for crop in crops:
-        row.paste(crop, (x, _LONE_MARGIN + (height - crop.height) // 2))
-        spans.append((x, x + crop.width))
-        x += crop.width + spacing
-    row = row.resize((row.width * 2, row.height * 2), Image.LANCZOS)
-    found = []
-    for line in read(row):
-        for text, word_x, _word_y, word_width, _word_height in line:
-            start, end = word_x / 2, (word_x + word_width) / 2
-            hits = [index for index, (left, right) in enumerate(spans) if min(end, right) > max(start, left)]
-            if len(hits) > 1:
-                continue  # one reading across several characters can't be trusted
-            if not hits:
-                centre = (start + end) / 2
-                nearest = min(range(len(spans)), key=lambda index: abs(sum(spans[index]) / 2 - centre))
-                if not spans[nearest][0] - spacing / 2 <= centre <= spans[nearest][1] + spacing / 2:
-                    continue
-                hits = [nearest]
-            found.append((hits[0], text))
-    return found
-
-
-def _lone_found(texts: dict[int, list[str]], wanted: dict[str, str]) -> dict[int, str]:
-    """The readings that are wanted labels, by candidate, spelled as the plan spells them."""
-    found = {}
-    for index, parts in texts.items():
-        key = label_key("".join(parts))
-        # The English engine reads a lone 0 as the letter o.
-        if key == "o" and "0" in wanted and "o" not in wanted:
-            key = "0"
-        if key in wanted:
-            found[index] = wanted[key]
-    return found
-
-
-def lone_labels(frame: Frame, words: list[_Word], read: Callable, *, wanted: dict[str, str]) -> list[Label]:
-    """Find the wanted short labels among lone characters the first reading skipped.
-
-    ``words`` are the first reading's words and ``read`` reads a PIL picture with
-    the same engine, returning its lines of words. ``wanted`` maps label keys to
-    the plan's spelling. Only readings that match a wanted label are returned,
-    spelled as the plan spells them ("C", not the "c" the engine reads).
-    """
-    import numpy as np
-    from PIL import Image
-
-    gray = np.asarray(Image.frombytes("RGB", frame.size, frame.pixels, "raw", "BGRX").convert("L"))
-    candidates = _lone_candidates(gray, words)
-    texts: dict[int, list[str]] = {}
-    for group in _height_groups(candidates):
-        crops = {index: _lone_crop(gray, candidates[index]) for index in group}
-        for factor in _LONE_SPACINGS:
-            unread = [index for index in group if index not in texts]
-            if not unread or len(set(_lone_found(texts, wanted).values())) == len(wanted):
-                break
-            # Each character left unread sits between ones already read: the engine
-            # skips a character standing alone, and a symbol such as + or an icon
-            # can make it skip its neighbours.
-            read_ones = [index for index in group if index in texts]
-            order = []
-            for position, index in enumerate(unread):
-                order += read_ones[position:position + 1] + [index]
-            order += read_ones[len(unread):]
-            spacing = max(6, int(factor * max(crops[index].height for index in order)))
-            readings: dict[int, list[str]] = {}
-            start = 0
-            while start < len(order):
-                end, width = start, 2 * _LONE_MARGIN
-                while end < len(order) and (end == start or width + crops[order[end]].width + spacing <= _LONE_ROW_WIDTH):
-                    width += crops[order[end]].width + spacing
-                    end += 1
-                row = order[start:end]
-                for position, text in _read_row([crops[index] for index in row], read, spacing):
-                    readings.setdefault(row[position], []).append(text)
-                start = end
-            for index in unread:
-                if index in readings:
-                    texts[index] = readings[index]
-    found = _lone_found(texts, wanted)
-    order = sorted(found, key=lambda index: (candidates[index][1] // 8, candidates[index][0]))
-    return [Label(found[index], _screen_box(frame, *candidates[index])) for index in order]
-
-
 class WindowsOcr:
     """Read text with Windows' built-in OCR engine (Windows.Media.Ocr), in this process.
 
@@ -1037,34 +818,14 @@ class WindowsOcr:
     def prewarm(self) -> None:
         self._load()
 
-    def recognize(self, frame: Frame, *, english: bool = True, wanted: Iterable[str] = ()) -> list[Label]:
-        """Read the frame's labels.
-
-        ``wanted`` holds the labels the guide is looking for. When one of one or
-        two characters is missing, lone characters are read in a second pass.
-        """
+    def recognize(self, frame: Frame, *, english: bool = True) -> list[Label]:
         try:
             profile, english_engine = self._load()
             engine = english_engine if english and english_engine is not None else profile
-            lines = engine.read(frame.pixels, frame.size)
+            return _labels(engine.read(frame.pixels, frame.size), frame)
         except Exception:
             self.close()
             raise
-        labels = _labels(lines, frame)
-        missing = short_missing(wanted, labels)
-        if not missing:
-            return labels
-        try:
-            extra = lone_labels(
-                frame, [word for line in lines for word in line],
-                lambda row: engine.read(row.convert("RGBA").tobytes("raw", "BGRA"), row.size),
-                wanted=missing,
-            )
-        except Exception:
-            log.warning("Screen guide could not read lone characters", exc_info=True)
-            self.close()  # a reading that timed out may still hold the engine; start fresh next time
-            return labels
-        return labels[:MAX_ROWS - len(extra)] + extra
 
     def close(self) -> None:
         engines, self._engines = self._engines, None
