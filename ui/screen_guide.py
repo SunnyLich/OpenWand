@@ -22,6 +22,7 @@ from core.platform.windows_screen_guide import (
     WindowTarget,
     grab,
     native_window_rect,
+    skip_fade_out,
 )
 from core.screen_guide import GuideStep, label_key, read_plan
 from core.system.paths import ASSETS_DIR
@@ -260,6 +261,12 @@ class ScreenGuideWarning(QDialog):
         if self.choice not in {CONTINUE, NEVER}:
             self.choice = CANCEL
         super().reject()
+
+    def done(self, result: int) -> None:
+        # Every way of closing ends here. The guide reads the app 0.1 s later, and the
+        # prompt sits right over it.
+        skip_fade_out(int(self.winId()))
+        super().done(result)
 
     def place_over(self, box: Rect | None) -> None:
         self.adjustSize()

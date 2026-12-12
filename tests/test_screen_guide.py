@@ -293,6 +293,55 @@ def test_closing_the_permission_prompt_does_not_allow(qt_app):
             dialog.deleteLater()
 
 
+@windows_qt
+@pytest.mark.parametrize("close", [
+    lambda dialog: dialog.continue_button.click(),
+    lambda dialog: dialog.never_button.click(),
+    lambda dialog: dialog.cancel_button.click(),
+    lambda dialog: dialog.close(),
+], ids=["allow", "always-allow", "dont-allow", "close"])
+def test_the_permission_prompt_leaves_the_screen_without_a_fade(qt_app, monkeypatch, close):
+    import ui.screen_guide as module
+
+    dialog = module.ScreenGuideWarning("Notepad")
+    calls = []
+    monkeypatch.setattr(module, "skip_fade_out", lambda hwnd: calls.append((hwnd, dialog.isVisible())))
+    try:
+        dialog.show()
+        hwnd = int(dialog.winId())
+        close(dialog)
+
+        # Asked for while the prompt was still up: once it is hidden the fade has started.
+        assert calls == [(hwnd, True)]
+        assert not dialog.isVisible()
+    finally:
+        dialog.deleteLater()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows window transitions")
+def test_windows_accepts_turning_a_windows_fade_off():
+    import ctypes
+    from ctypes import wintypes
+
+    from core.platform.windows_screen_guide import skip_fade_out
+
+    user = ctypes.WinDLL("user32", use_last_error=True)
+    user.CreateWindowExW.argtypes = (
+        wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+        ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+        wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID,
+    )
+    user.CreateWindowExW.restype = wintypes.HWND
+    user.DestroyWindow.argtypes = (wintypes.HWND,)
+    hwnd = user.CreateWindowExW(0, "STATIC", "never shown", 0x00C00000, 0, 0, 100, 100, None, None, None, None)
+    assert hwnd
+    try:
+        assert skip_fade_out(hwnd) is True
+    finally:
+        user.DestroyWindow(hwnd)
+    assert skip_fade_out(hwnd) is False
+
+
 class _FakeTarget:
     """An app window the test switches between active and not active.
 

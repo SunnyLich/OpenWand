@@ -29,6 +29,7 @@ _WS_CHILD = 0x40000000
 _WS_EX_TOOLWINDOW = 0x00000080
 _WS_EX_TOPMOST = 0x00000008
 _WS_EX_NOACTIVATE = 0x08000000
+_DWMWA_TRANSITIONS_FORCEDISABLED = 3
 _DWMWA_CLOAKED = 14
 _DWMWA_EXTENDED_FRAME_BOUNDS = 9
 _WS_CAPTION = 0x00C00000
@@ -125,6 +126,22 @@ def _cloaked(hwnd: int) -> bool:
     except OSError:
         return False
     return bool(value.value)
+
+
+def skip_fade_out(hwnd: int) -> bool:
+    """Make a window leave the screen at once when it closes. True when Windows accepted it.
+
+    Windows fades a window with a title bar out for about 0.2 seconds. During
+    that time it no longer counts as visible but is still drawn over the app,
+    and a capture would read its text as the app's.
+    """
+    disabled = wintypes.BOOL(True)
+    try:
+        return ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            wintypes.HWND(hwnd), _DWMWA_TRANSITIONS_FORCEDISABLED, ctypes.byref(disabled), ctypes.sizeof(disabled),
+        ) == 0
+    except (AttributeError, OSError):
+        return False
 
 
 def display_affinity(hwnd: int) -> int:

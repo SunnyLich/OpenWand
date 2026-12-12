@@ -2442,7 +2442,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 3
+      "node_count": 5
     },
     {
       "path": "tests/test_privacy_summary.py",
@@ -2787,7 +2787,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 70
+      "node_count": 75
     },
     {
       "path": "tests/test_screen_guide_screens.py",

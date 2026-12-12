@@ -160,6 +160,19 @@ def _privacy_category_label(category: str) -> str:
     return t(label)
 
 
+def _exec_review_dialog(dialog: Any) -> None:
+    """Run a privacy review that leaves the screen at once when it closes.
+
+    A screen guide may read the app's window right after the review, and Windows
+    would still be fading the review out over it.
+    """
+    if sys.platform == "win32":
+        from core.platform.windows_screen_guide import skip_fade_out
+
+        skip_fade_out(int(dialog.winId()))
+    dialog.exec()
+
+
 def _privacy_source_label(source: str) -> str:
     """Translate privacy report source keys while preserving file/user labels."""
     text = str(source or "Context").strip()
@@ -6807,7 +6820,7 @@ class QtProtocolHost:
             cancel_button.clicked.connect(lambda: _choose_injection("cancel"))
             layout.addWidget(buttons)
             dialog.resize(760, 620)
-            dialog.exec()
+            _exec_review_dialog(dialog)
             return {
                 "approval_id": approval_id,
                 "approved": decision == "full",
@@ -6876,7 +6889,7 @@ class QtProtocolHost:
         cancel_button.clicked.connect(lambda: _choose("cancel"))
         layout.addWidget(buttons)
         dialog.resize(760, 620)
-        dialog.exec()
+        _exec_review_dialog(dialog)
         return {
             "approval_id": approval_id,
             "approved": decision in {"redacted", "full"},
