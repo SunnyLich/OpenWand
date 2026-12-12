@@ -132,8 +132,8 @@ Create a `v`-prefixed release tag that matches the current
 `pyproject.toml` version:
 
 ```powershell
-git tag v0.12.3
-git push origin v0.12.3
+git tag v0.13.0
+git push origin v0.13.0
 ```
 
 Tags without the `v` prefix do not trigger release builds.
@@ -204,7 +204,7 @@ $env:OPENWAND_BUILD_JOURNEYS = "1"
 .\tools\build_exe.ps1
 Remove-Item Env:\OPENWAND_BUILD_JOURNEYS
 .\tools\build_windows_installer.ps1 -Phase Development -CompilerPath C:\path\to\ISCC.exe
-.\tools\test_development_installer.ps1 -InstallerPath dist\installer-development\OpenWand-dev-v0.12.3-windows-x64-setup.exe
+.\tools\test_development_installer.ps1 -InstallerPath dist\installer-development\OpenWand-dev-v0.13.0-windows-x64-setup.exe
 ```
 
 Development installers use a separate filename and output directory. The regular
