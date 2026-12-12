@@ -6839,5 +6839,7 @@ OpenWand se fermera pour terminer la réinitialisation. Rouvrez-le ensuite pour 
     <message><source>Click the {app} window or its taskbar button to start.</source><translation>Cliquez sur la fenêtre {app} ou sur son bouton dans la barre des tâches pour commencer.</translation></message>
     <message><source>Click this app's window or its taskbar button to start.</source><translation>Cliquez sur la fenêtre de cette application ou sur son bouton dans la barre des tâches pour commencer.</translation></message>
     <message><source>the app</source><translation>l'application</translation></message>
+    <message><source>Previous image</source><translation>Image précédente</translation></message>
+    <message><source>Next image</source><translation>Image suivante</translation></message>
   </context>
 </TS>

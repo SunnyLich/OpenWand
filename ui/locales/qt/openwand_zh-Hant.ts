@@ -6843,5 +6843,7 @@ OpenWand 將關閉以完成重設。之後重新開啟即可從全新狀態開�
     <message><source>Click the {app} window or its taskbar button to start.</source><translation>點選 {app} 視窗或它在工作列上的按鈕即可開始。</translation></message>
     <message><source>Click this app's window or its taskbar button to start.</source><translation>點選此應用程式的視窗或它在工作列上的按鈕即可開始。</translation></message>
     <message><source>the app</source><translation>該應用程式</translation></message>
+    <message><source>Previous image</source><translation>上一張圖片</translation></message>
+    <message><source>Next image</source><translation>下一張圖片</translation></message>
   </context>
 </TS>

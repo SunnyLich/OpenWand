@@ -6839,5 +6839,7 @@ OpenWand se cerrará para completar el restablecimiento. Ábrelo de nuevo para e
     <message><source>Click the {app} window or its taskbar button to start.</source><translation>Haz clic en la ventana de {app} o en su botón de la barra de tareas para empezar.</translation></message>
     <message><source>Click this app's window or its taskbar button to start.</source><translation>Haz clic en la ventana de esta aplicación o en su botón de la barra de tareas para empezar.</translation></message>
     <message><source>the app</source><translation>la aplicación</translation></message>
+    <message><source>Previous image</source><translation>Imagen anterior</translation></message>
+    <message><source>Next image</source><translation>Imagen siguiente</translation></message>
   </context>
 </TS>
