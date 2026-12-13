@@ -5,7 +5,7 @@ the status table and decision log as the implementation changes. Code reviews
 for action work should reference this plan rather than creating a parallel
 architecture in prompts, UI code, or individual integrations.
 
-The implementation handoff for the accessibility/ghost-cursor/keyboard fallback
+The design for the accessibility/ghost-cursor/keyboard fallback
 is in `docs/ACTION_INTERACTION_DRIVER_HANDOFF.md`. That document is subordinate
 to this plan and must preserve the safety and preview contract below.
 
@@ -387,7 +387,7 @@ to prevent another same-user local process from racing the endpoint.
 | 11 | PowerPoint desktop/web and Google Slides | Desktop COM smoke and shared-runner route complete; web bridges pending |
 | 12 | Advanced Excel/Sheets/Calc and VS Code actions | Typed foundations complete; app bridge executors pending |
 | 13 | Public action-provider/add-on contract | Planned |
-| 14 | Restricted accessibility fallback, ghost cursor, and user-yielding input lease | Design handoff complete; implementation not started |
+| 14 | Restricted accessibility fallback, ghost cursor, and user-yielding input lease | Design complete; implementation not started |
 
 Finish and test one vertical slice before broadening the capability list.
 

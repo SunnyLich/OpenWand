@@ -271,7 +271,7 @@ Real-provider test file:
 Run command:
 
 - `OPENWAND_RUN_REAL_GPT55_TESTS=1 python -m pytest tests/test_real_gpt55_integration.py -q`
-- PowerShell/Codex sandbox form:
+- PowerShell form:
   `$env:OPENWAND_RUN_REAL_GPT55_TESTS='1'; python -m pytest tests\test_real_gpt55_integration.py -q -s -p no:cacheprovider --basetemp .tmp_pytest\real_gpt55_live`
 
 Required behavior:

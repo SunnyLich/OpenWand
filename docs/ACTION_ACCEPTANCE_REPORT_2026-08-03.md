@@ -7,21 +7,21 @@ application mutation.
 
 ## Results
 
-| Surface | Detection/picker | Real mutation | Evidence | Remaining blocker |
-| --- | --- | --- | --- | --- |
-| PowerPoint desktop | Pass; three live actions | Pass through shared `ActionRunner` and COM; exact slide readback; foreground HWND unchanged | `.codex_tmp/acceptance_report/presentation/shared-runner/` | Broader ordinary-session user acceptance |
-| PowerPoint web | Pass; two disabled actions | Not attempted | `.codex_tmp/acceptance_report/provider-pickers/powerpoint-web.png` | OpenWand Office.js bridge and authentication |
-| Google Slides | Pass; three disabled actions | Not attempted | `.codex_tmp/acceptance_report/provider-pickers/google-slides.png` | Concrete Slides REST client and Google OAuth |
-| Excel desktop | Adapter acceptance pass | Pass in a hidden disposable `DispatchEx` workbook; table/chart readback, source preservation, and unchanged focus | `.codex_tmp/acceptance_report/excel/` | Production picker/shared-runner route and complete rollback |
-| LibreOffice Calc | Pass; four app actions | Existing managed UNO acceptances pass for chart, formatting, sort, verification, and Undo | `.codex_tmp/acceptance_report/calc/` | Advanced formula/filter/deduplication/conditional-format/pivot executors |
-| Google Sheets | Pass from canonical URL or foreground title; two disabled actions | Not attempted | `.codex_tmp/acceptance_report/provider-pickers/google-sheets.png` | Concrete Sheets executor and Google OAuth |
-| VS Code saved file | Pass; fix/refactor live | Pass with fingerprint revalidation and disk readback | `.codex_tmp/acceptance_report/vscode/` | Broader multi-file operations |
-| VS Code Untitled | Pass in isolated owned session | Pass through official Extension API; version 1 to 2; exact readback; no focus activation | `.codex_tmp/acceptance_report/vscode/` | Automatic bridge loading for ordinary OpenWand-managed sessions |
-| Gmail web | Pass; draft/label rows visibly disabled | Not attempted | `.codex_tmp/acceptance_report/account-pickers/gmail.png` | OAuth/token storage and concrete Gmail/Calendar clients |
-| Outlook mail web/desktop | Pass; draft/category/disabled-rule rows visibly disabled | Not attempted | `.codex_tmp/acceptance_report/account-pickers/outlook-mail.png` | OAuth/token storage, concrete Graph clients, live acceptance |
-| Google Calendar | Pass; create/reschedule visibly disabled | Not attempted | `.codex_tmp/acceptance_report/account-pickers/google-calendar.png` | OAuth/token storage and concrete Calendar client |
-| Outlook Calendar | Pass; create/reschedule visibly disabled | Not attempted | `.codex_tmp/acceptance_report/account-pickers/outlook-calendar.png` | OAuth/token storage, concrete Graph client, notification-policy acceptance |
-| Chrome form fill | Existing managed-session pass | Existing real-model acceptance filled reviewed fields, verified values, and never submitted | `.codex_tmp/chrome-form-api-after.png` | Authenticated DevTools pipe and automatic session adoption |
+| Surface | Detection/picker | Real mutation | Remaining blocker |
+| --- | --- | --- | --- |
+| PowerPoint desktop | Pass; three live actions | Pass through shared `ActionRunner` and COM; exact slide readback; foreground HWND unchanged | Broader ordinary-session user acceptance |
+| PowerPoint web | Pass; two disabled actions | Not attempted | OpenWand Office.js bridge and authentication |
+| Google Slides | Pass; three disabled actions | Not attempted | Concrete Slides REST client and Google OAuth |
+| Excel desktop | Adapter acceptance pass | Pass in a hidden disposable `DispatchEx` workbook; table/chart readback, source preservation, and unchanged focus | Production picker/shared-runner route and complete rollback |
+| LibreOffice Calc | Pass; four app actions | Existing managed UNO acceptances pass for chart, formatting, sort, verification, and Undo | Advanced formula/filter/deduplication/conditional-format/pivot executors |
+| Google Sheets | Pass from canonical URL or foreground title; two disabled actions | Not attempted | Concrete Sheets executor and Google OAuth |
+| VS Code saved file | Pass; fix/refactor live | Pass with fingerprint revalidation and disk readback | Broader multi-file operations |
+| VS Code Untitled | Pass in isolated owned session | Pass through official Extension API; version 1 to 2; exact readback; no focus activation | Automatic bridge loading for ordinary OpenWand-managed sessions |
+| Gmail web | Pass; draft/label rows visibly disabled | Not attempted | OAuth/token storage and concrete Gmail/Calendar clients |
+| Outlook mail web/desktop | Pass; draft/category/disabled-rule rows visibly disabled | Not attempted | OAuth/token storage, concrete Graph clients, live acceptance |
+| Google Calendar | Pass; create/reschedule visibly disabled | Not attempted | OAuth/token storage and concrete Calendar client |
+| Outlook Calendar | Pass; create/reschedule visibly disabled | Not attempted | OAuth/token storage, concrete Graph client, notification-policy acceptance |
+| Chrome form fill | Existing managed-session pass | Existing real-model acceptance filled reviewed fields, verified values, and never submitted | Authenticated DevTools pipe and automatic session adoption |
 
 No email, calendar, category, rule, or attendee state was changed during this
 audit. The environment contains no matching Google/Microsoft OAuth configuration
