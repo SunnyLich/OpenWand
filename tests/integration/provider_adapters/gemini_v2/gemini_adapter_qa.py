@@ -159,7 +159,11 @@ class Gate:
             raise StopRun({"kind": "model_or_output_cap_violation"})
         if len(json.dumps(kwargs)) > 24000 or kwargs.get("n", 1) != 1:
             raise StopRun({"kind": "payload_or_candidate_cap_violation"})
-        if set(kwargs) - {"model", "messages", "stream", "temperature", "max_tokens", "tools", "parallel_tool_calls", "stream_options"}:
+        allowed = {
+            "model", "messages", "stream", "temperature", "max_tokens", "tools",
+            "parallel_tool_calls", "stream_options", "reasoning_effort",
+        }
+        if set(kwargs) - allowed:
             raise StopRun({"kind": "unexpected_request_option"})
         if self.live and self.last_started:
             time.sleep(max(0, MIN_INTERVAL_SECONDS - (time.monotonic() - self.last_started)))
