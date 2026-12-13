@@ -141,3 +141,70 @@ def pytest_collection_modifyitems(
         remainder = len(errors) - 25
         suffix = f"\n- ... and {remainder} more" if remainder > 0 else ""
         raise pytest.UsageError(f"Test classification errors:\n- {preview}{suffix}")
+
+
+try:
+    from keyring.backend import KeyringBackend as _KeyringBackend
+    from keyring.errors import PasswordDeleteError as _PasswordDeleteError
+except ImportError:  # keyring is optional on some hosts
+    _KeyringBackend = None
+
+# Opt-in tests that spend real provider tokens may read the keys saved on the machine.
+_REAL_KEY_MARKERS = ("real_provider_adapter", "real_gpt55", "real_harness")
+
+if _KeyringBackend is not None:
+
+    class _TestKeyring(_KeyringBackend):
+        """One test's credential store; its writes and deletes never reach the OS keychain."""
+
+        priority = 1
+        _DELETED = object()
+
+        def __init__(self, real: object | None = None) -> None:
+            super().__init__()
+            self._real = real
+            self._values: dict[tuple[str, str], object] = {}
+
+        def get_password(self, service, username):
+            value = self._values.get((service, username))
+            if value is self._DELETED:
+                return None
+            if value is None and self._real is not None:
+                return self._real.get_password(service, username)
+            return value
+
+        def set_password(self, service, username, password):
+            self._values[(service, username)] = password
+
+        def delete_password(self, service, username):
+            if self.get_password(service, username) is None:
+                raise _PasswordDeleteError("No test credential exists")
+            self._values[(service, username)] = self._DELETED
+
+
+@pytest.fixture(autouse=True)
+def _keep_tests_off_the_real_keychain(request, monkeypatch, tmp_path_factory):
+    """Give every test its own keychain and secret status file.
+
+    Settings tests save and delete API keys through the normal keyring API. Without
+    this, running the suite deleted the API keys saved on the machine running it.
+    """
+    from core import secret_store
+
+    monkeypatch.setattr(secret_store, "_blob_cache", None)
+    monkeypatch.setattr(
+        secret_store, "_META_FILE", tmp_path_factory.mktemp("secret-status") / ".secret_status.json",
+    )
+    monkeypatch.setenv("PYTHON_KEYRING_BACKEND", "keyring.backends.null.Keyring")
+    if _KeyringBackend is None:
+        yield
+        return
+    import keyring
+
+    previous = keyring.get_keyring()
+    reads_real_keys = any(request.node.get_closest_marker(name) for name in _REAL_KEY_MARKERS)
+    keyring.set_keyring(_TestKeyring(previous if reads_real_keys else None))
+    try:
+        yield
+    finally:
+        keyring.set_keyring(previous)
