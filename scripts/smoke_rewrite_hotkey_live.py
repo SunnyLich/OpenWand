@@ -209,7 +209,7 @@ def _force_foreground(user32, hwnd: int, focused_child: int) -> bool:
             attached = bool(user32.AttachThreadInput(current_tid, foreground_tid, True))
         # A synthetic Alt release grants this explicitly user-authorized smoke
         # process the same foreground handoff Windows gives an interactive app.
-        # SwitchToThisWindow then prevents the Codex shell from reclaiming focus
+        # SwitchToThisWindow then prevents the calling shell from reclaiming focus
         # between SetForegroundWindow and the Rewrite hotkey.
         user32.keybd_event(VK_MENU, 0, 0, 0)
         user32.keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0)

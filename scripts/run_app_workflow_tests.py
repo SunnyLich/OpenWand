@@ -713,7 +713,7 @@ def _main(argv: list[str] | None = None) -> int:
         if sys.platform == "darwin":
             print(
                 "macOS grants privacy permissions to the launcher running pytest "
-                "(Terminal, Codex, or Python), not automatically to the packaged OpenWand app.",
+                "(Terminal or Python, for example), not automatically to the packaged OpenWand app.",
                 flush=True,
             )
     if args.real_host_interactive:
