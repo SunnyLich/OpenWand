@@ -15,7 +15,6 @@ secrets.*
 
 # Local/generated assets
 /outputs/
-/.codex_tmp/
 /.tmp_pytest_action_publish_full/
 /doll/
 /tmp_debug_agent/
@@ -28,8 +27,6 @@ secrets.*
 /python_packages/
 /.understand-anything/
 /.agents/
-/.claude/
-/.codex/
 /.pnpm-store/
 
 # Local prototypes (standalone experiments, not part of the app)
