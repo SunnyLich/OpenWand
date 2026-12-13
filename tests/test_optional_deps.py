@@ -3125,6 +3125,7 @@ def test_kokoro_all_install_locks_include_chinese_dependencies():
 
 def test_kokoro_speech_probe_passes_selected_voice_and_language(monkeypatch, capsys):
     import json
+
     from core import tts
     from runtime.workers import optional_deps_probe
     captured = {}

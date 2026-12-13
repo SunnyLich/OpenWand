@@ -1468,7 +1468,7 @@ def test_visible_test_tts_button_forwards_every_provider_configuration(
     from PySide6.QtWidgets import QPushButton
 
     import config
-    from core import tts
+    from core import optional_deps, tts
     from ui.settings_panel.dialog import SettingsDialog, _set
 
     driver = QtUserDriver(qapp, timeout=2.0)
@@ -1479,7 +1479,13 @@ def test_visible_test_tts_button_forwards_every_provider_configuration(
         calls.append((provider, dict(kwargs)))
         return True, f"TTS route OK: {provider}"
 
+    def fake_kokoro_test(voice, language, device):
+        calls.append(("kokoro", {"kokoro_voice": voice, "kokoro_lang_code": language, "kokoro_device": device}))
+        return True, "TTS route OK: kokoro"
+
     monkeypatch.setattr(tts, "test_connection", fake_test_connection)
+    # Kokoro loads its model in a separate process so a slow load can't freeze Settings.
+    monkeypatch.setattr(optional_deps, "kokoro_test_connection_subprocess", fake_kokoro_test)
     try:
         dialog.show()
         dialog._tabs.setCurrentIndex(dialog._tab_base_names.index("TTS / Voice"))

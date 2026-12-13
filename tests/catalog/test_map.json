@@ -139,7 +139,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 29
+      "node_count": 32
     },
     {
       "path": "tests/integration/brain/test_handler_config.py",
@@ -454,7 +454,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 269
+      "node_count": 276
     },
     {
       "path": "tests/runtime/test_flows_live_voice.py",
@@ -544,7 +544,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 53
+      "node_count": 60
     },
     {
       "path": "tests/runtime/test_runtime_log.py",
@@ -1279,7 +1279,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 36
+      "node_count": 37
     },
     {
       "path": "tests/test_calc_actions.py",
@@ -1369,7 +1369,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 55
+      "node_count": 57
     },
     {
       "path": "tests/test_chatgpt_auth.py",
@@ -1828,7 +1828,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 35
+      "node_count": 40
     },
     {
       "path": "tests/test_harness_controls.py",
@@ -2264,7 +2264,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 111
+      "node_count": 115
     },
     {
       "path": "tests/test_optional_install_acceptance.py",
@@ -2787,7 +2787,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 75
+      "node_count": 79
     },
     {
       "path": "tests/test_screen_guide_screens.py",
@@ -3218,7 +3218,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 16
+      "node_count": 17
     },
     {
       "path": "tests/test_updater.py",
@@ -3351,7 +3351,7 @@
         "windows"
       ],
       "schedule": "github-actions",
-      "node_count": 52
+      "node_count": 57
     },
     {
       "path": "tests/test_windows_uia_interaction.py",

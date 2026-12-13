@@ -2119,7 +2119,9 @@ def test_multiple_assistant_images_render_live_reopen_and_replay(tmp_path):
 def test_chat_prompt_read_reply_checkbox(enabled):
     """A composer prompt speaks its completed reply only when requested."""
     import time
+
     from PySide6.QtWidgets import QApplication
+
     from ui.chat_window import ChatWindow
 
     app = QApplication.instance() or QApplication(sys.argv)
