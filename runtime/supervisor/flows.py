@@ -434,6 +434,7 @@ class FlowController:
         self.ui.on_event("ui.chat.context_preview", self._on_chat_context_preview)
         self.ui.on_event("ui.chat.message_actions.requested", self._on_chat_message_actions_requested)
         self.ui.on_event("ui.chat.message_action.requested", self._on_chat_message_action_requested)
+        self.ui.on_event("ui.chat.read_aloud", self._on_chat_read_aloud)
         self.ui.on_event("ui.memory.open_requested", self._on_memory_open_requested)
         self.ui.on_event("ui.memory.add", self._on_memory_add)
         self.ui.on_event("ui.memory.update", self._on_memory_update)
@@ -816,6 +817,10 @@ class FlowController:
     def _on_chat_message_actions_requested(self, data: dict[str, Any], _req_id: Any = None) -> None:
         """Refresh addon message actions when Chat opens or addons change."""
         self._schedule(self.chat_message_actions, data or {})
+
+    def _on_chat_read_aloud(self, data: dict[str, Any], _req_id: Any = None) -> None:
+        """Speak a chat reply using the normal cancellable read-aloud flow."""
+        self._schedule(self.read_selection_aloud, str((data or {}).get("text") or ""))
 
     def _on_chat_message_action_requested(self, data: dict[str, Any], _req_id: Any = None) -> None:
         """Run one user-requested addon action away from the UI thread."""
@@ -5071,21 +5076,23 @@ class FlowController:
             timeout=30.0,
         )
 
-    def read_selection_aloud(self) -> None:
-        """Speak the currently selected text without sending it to a model."""
+    def read_selection_aloud(self, text: str | None = None) -> None:
+        """Speak supplied text or the current selection without calling a model."""
         if self._live_voice_busy():
             self._notice(t("Stop the live voice conversation first."))
             return
         if not self._tts_enabled():
             self._notice(t("TTS is off. Choose a voice provider in Settings first."))
             return
-        try:
-            context = self._context_snapshot({"context_clipboard": False})
-        except Exception as exc:  # noqa: BLE001 - keep tray action user-facing
-            log.exception("read selection aloud failed to capture context")
-            self._notice(f"{t('Could not read selected text')}: {self._friendly_error(exc)}", severity="error")
-            return
-        text = str(context.get("selected_text") or "").strip()
+        if text is None:
+            try:
+                context = self._context_snapshot({"context_clipboard": False})
+            except Exception as exc:  # noqa: BLE001 - keep tray action user-facing
+                log.exception("read selection aloud failed to capture context")
+                self._notice(f"{t('Could not read selected text')}: {self._friendly_error(exc)}", severity="error")
+                return
+            text = str(context.get("selected_text") or "").strip()
+        text = text.strip()
         if not text:
             self._notice(t("No selected text to read aloud."))
             return

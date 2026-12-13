@@ -5911,6 +5911,7 @@ class QtProtocolHost:
                 on_select=self._set_active_conversation,
                 on_context_preview=lambda payload: self.emit("ui.chat.context_preview", payload),
                 on_context_capture=self._chat_context_capture_requested,
+                on_read_aloud=lambda text: self.emit("ui.chat.read_aloud", {"text": text}),
                 on_addon_message_action=lambda payload: self.emit(
                     "ui.chat.message_action.requested",
                     payload,

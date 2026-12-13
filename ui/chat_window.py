@@ -68,7 +68,7 @@ from PySide6.QtWidgets import (
 
 import config
 from core import addon_store
-from core.assistant_text import ThoughtStreamParser
+from core.assistant_text import ThoughtStreamParser, extract_reply_text
 from core.conversation_store import store as _conversation_store
 from core.conversation_store.external_sync import (
     apply_external_conversations,
@@ -1997,6 +1997,7 @@ class ChatWindow(QWidget):
         addon_message_actions: list[dict] | None = None,
         window_state_path: Path | None = None,
         on_response_state=None,
+        on_read_aloud=None,
     ):
         """
         Args:
@@ -2057,6 +2058,8 @@ class ChatWindow(QWidget):
         self._on_select = on_select
         self._on_context_preview = on_context_preview
         self._on_context_capture = on_context_capture
+        self._on_read_aloud = on_read_aloud
+        self._read_pending_reply = False
         self._on_addon_message_action = on_addon_message_action
         self._on_addon_settings = on_addon_settings
         self._on_addon_setting_change = on_addon_setting_change
@@ -4820,6 +4823,11 @@ class ChatWindow(QWidget):
         )
         self.refresh_model_label()
         actions.addWidget(self._model_label)
+        self._read_reply_checkbox = QCheckBox(t("Read reply aloud"))
+        self._read_reply_checkbox.setObjectName("chatReadReplyAloud")
+        self._read_reply_checkbox.setToolTip(t("Use the configured TTS voice to read the reply to your next prompt."))
+        self._read_reply_checkbox.setEnabled(callable(self._on_read_aloud))
+        actions.addWidget(self._read_reply_checkbox)
         if callable(self._on_model_settings):
             change_model = QPushButton(t("Change model"))
             change_model.setObjectName("chatModelSettings")
@@ -6044,6 +6052,16 @@ class ChatWindow(QWidget):
         view.setProperty("openwand_image_keys", keys + [image_key])
         view.setProperty("openwand_has_image", True)
 
+    def _read_reply_aloud(self, text: str) -> None:
+        """Read only visible reply text, without Markdown formatting or thoughts."""
+        if not callable(self._on_read_aloud):
+            return
+        document = QTextEdit()
+        document.setHtml(_assistant_text_to_html(extract_reply_text(text)))
+        spoken_text = document.toPlainText().strip()
+        if spoken_text:
+            self._on_read_aloud(spoken_text)
+
     def _open_message_menu(
         self,
         conversation_index: int,
@@ -6084,6 +6102,16 @@ class ChatWindow(QWidget):
                 elif label and action == "delete_label":
                     menu.addAction(label, lambda value=match, ci=conversation_index: self._delete_ui_lab_label(value, ci))
             menu.addSeparator()
+        message = messages[message_index]
+        if message.get("role") == "assistant":
+            reply = extract_reply_text(str(message.get("display_content", message.get("content", "")) or "")).strip()
+            if reply:
+                read_action = menu.addAction(
+                    t("Read aloud"),
+                    lambda text=reply: self._read_reply_aloud(text),
+                )
+                read_action.setEnabled(callable(self._on_read_aloud))
+                menu.addSeparator()
         menu.addAction(
             t("Branch from here"),
             lambda ci=conversation_index, mi=message_index: self._branch_from_message(ci, mi),
@@ -6553,6 +6581,7 @@ class ChatWindow(QWidget):
         self.refresh_model_label()
         if self._on_select and 0 <= self._active_idx < len(self._conversations):
             self._on_select(self._active_idx)
+        self._read_pending_reply = self._read_reply_checkbox.isChecked()
         self._streaming = True
         self._streaming_idx = self._active_idx
         self._harness_activity_state["agents"] = {}
@@ -7100,6 +7129,12 @@ class ChatWindow(QWidget):
                 self._current_ai_label.setHtml(
                     _assistant_text_to_html(display_text, annotations=self._current_ai_annotations)
                 )
+        read_reply = (
+            self._current_ai_reply_text
+            if self._read_pending_reply and not self._current_ai_response_error
+            else ""
+        )
+        self._read_pending_reply = False
         self._current_ai_label = None
         if self._response_unsubscribe is not None:
             self._response_unsubscribe()
@@ -7136,6 +7171,8 @@ class ChatWindow(QWidget):
             self._refresh_addon_message_page(completed_action_message[0])
         if auto_action is not None:
             QTimer.singleShot(0, lambda args=auto_action: self._request_addon_message_action(*args))
+        if read_reply:
+            QTimer.singleShot(0, lambda text=read_reply: self._read_reply_aloud(text))
 
     def _insert_live_context_snippets(self) -> None:
         """Insert per-source context snippet rows just above the active reply bubble."""

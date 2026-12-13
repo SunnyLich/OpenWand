@@ -5416,6 +5416,7 @@ def test_settings_dirty_marker_enables_apply_after_change():
         assert apply_btn is not None
         assert not apply_btn.isEnabled()
 
+        original = dialog._fields["CHAT_ELABORATE_PROMPT"].text()
         dialog._fields["CHAT_ELABORATE_PROMPT"].setText("Please add more detail.")
         app.processEvents()
 
@@ -5423,6 +5424,10 @@ def test_settings_dirty_marker_enables_apply_after_change():
         llm_index = dialog._tab_base_names.index("LLM")
         assert dialog._tabs.tabText(llm_index).endswith("*")
         assert dialog._fields["CHAT_ELABORATE_PROMPT"].property("dirty") is True
+        dialog._fields["CHAT_ELABORATE_PROMPT"].setText(original)
+        app.processEvents()
+        assert not apply_btn.isEnabled()
+        assert 'QPushButton[primary="true"]:disabled' in dialog.styleSheet()
     finally:
         dialog.deleteLater()
         app.processEvents()

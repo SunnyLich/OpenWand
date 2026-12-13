@@ -1312,7 +1312,8 @@ def test_chat_message_menu_can_copy_selected_text(monkeypatch):
     old_language = getattr(config, "APP_LANGUAGE", "")
     config.APP_LANGUAGE = ""
     conversations = [{"messages": [{"role": "assistant", "content": "hello world"}]}]
-    window = ChatWindow(conversations, lambda _messages: iter(()))
+    spoken = []
+    window = ChatWindow(conversations, lambda _messages: iter(()), on_read_aloud=spoken.append)
     captured = []
 
     def fake_popup(self, pos):
@@ -1337,7 +1338,9 @@ def test_chat_message_menu_can_copy_selected_text(monkeypatch):
         copy_action.trigger()
 
         assert QApplication.clipboard().text() == "hello"
-        assert [action.text() for action in actions][1:] == ["Branch from here", "Rewind current chat to here"]
+        next(action for action in actions if action.text() == "Read aloud").trigger()
+        assert spoken == ["hello world"]
+        assert [action.text() for action in actions][1:] == ["Read aloud", "Branch from here", "Rewind current chat to here"]
     finally:
         config.APP_LANGUAGE = old_language
         window.close()
@@ -2106,6 +2109,37 @@ def test_multiple_assistant_images_render_live_reopen_and_replay(tmp_path):
         assert len(thumbnails()) == 2  # A repeated final event cannot duplicate previews.
         turns = _chat_model_messages([message])
         assert len(turns[0]["images_base64"]) == 2
+    finally:
+        window.close()
+        app.processEvents()
+
+
+@pytest.mark.skipif(not PYSIDE6_AVAILABLE, reason="PySide6 not installed")
+@pytest.mark.parametrize("enabled", [False, True])
+def test_chat_prompt_read_reply_checkbox(enabled):
+    """A composer prompt speaks its completed reply only when requested."""
+    import time
+    from PySide6.QtWidgets import QApplication
+    from ui.chat_window import ChatWindow
+
+    app = QApplication.instance() or QApplication(sys.argv)
+    spoken = []
+    window = ChatWindow(
+        [{"messages": []}],
+        lambda _messages: iter(["<think>private</think>**Hello** world"]),
+        on_read_aloud=spoken.append,
+    )
+    try:
+        window._read_reply_checkbox.setChecked(enabled)
+        window._send("hello")
+        # A change during generation applies to the next prompt.
+        window._read_reply_checkbox.setChecked(not enabled)
+        deadline = time.monotonic() + 5
+        while window._streaming and time.monotonic() < deadline:
+            app.processEvents()
+        app.processEvents()
+        assert not window._streaming
+        assert spoken == (["Hello world"] if enabled else [])
     finally:
         window.close()
         app.processEvents()

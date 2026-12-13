@@ -1110,7 +1110,8 @@ def test_connection(
                 config.KOKORO_VOICE = kokoro_voice
                 config.KOKORO_LANG_CODE = kokoro_lang_code
                 config.KOKORO_DEVICE = kokoro_device or "auto"
-                for chunk in _stream_kokoro("ok"):
+                sample = "你好，這是語音測試。" if kokoro_lang_code == "z" else "ok"
+                for chunk in _stream_kokoro(sample):
                     if chunk:
                         return True, "TTS route OK: kokoro"
                 raise RuntimeError("Kokoro connected but returned no audio.")

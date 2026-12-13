@@ -509,6 +509,58 @@ _MODEL_ROUTE_ROW_MIME = "application/x-openwand-model-route-row"
 _SECRET_MASK_PLACEHOLDER = "●" * 16
 
 
+class _KokoroLanguagePicker(QWidget):
+    """Store Kokoro codes while presenting language names and a custom editor."""
+
+    valueChanged = Signal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+        self.combo = _NoScrollCombo()
+        for label, code in (
+            ("English (American)", "a"),
+            ("English (British)", "b"),
+            ("Chinese (Mandarin)", "z"),
+            ("Japanese", "j"),
+            ("Spanish", "e"),
+            ("French", "f"),
+            ("Hindi", "h"),
+            ("Italian", "i"),
+            ("Portuguese (Brazilian)", "p"),
+        ):
+            self.combo.addItem(f"{t(label)} ({code})", code)
+        self.combo.addItem(t(_CUSTOM_MODEL_LABEL), _CUSTOM_MODEL_SENTINEL)
+        self.custom_edit = QLineEdit()
+        self.custom_edit.setPlaceholderText(t("Enter a language code"))
+        self.custom_edit.setAccessibleName(t("Custom language code"))
+        self.custom_edit.hide()
+        layout.addWidget(self.combo)
+        layout.addWidget(self.custom_edit)
+        self.combo.currentIndexChanged.connect(self._selection_changed)
+        self.custom_edit.textChanged.connect(lambda _text: self.valueChanged.emit())
+
+    def _selection_changed(self, _index: int) -> None:
+        self.custom_edit.setVisible(self.combo.currentData() == _CUSTOM_MODEL_SENTINEL)
+        self.valueChanged.emit()
+
+    def text(self) -> str:
+        if self.combo.currentData() == _CUSTOM_MODEL_SENTINEL:
+            return self.custom_edit.text().strip()
+        return str(self.combo.currentData() or "")
+
+    def setText(self, value: str) -> None:
+        code = str(value or "").strip()
+        index = self.combo.findData(code)
+        if index >= 0 and code != _CUSTOM_MODEL_SENTINEL:
+            self.combo.setCurrentIndex(index)
+        else:
+            self.custom_edit.setText(code)
+            self.combo.setCurrentIndex(self.combo.findData(_CUSTOM_MODEL_SENTINEL))
+
+
 class _FolderListEditor(QWidget):
     """A path list backed by the operating system's native folder chooser."""
 
@@ -1716,7 +1768,10 @@ class SettingsDialog(QDialog):
             color: {on_accent}; background: {primary_fill};
             border-color: {primary_fill}; font-weight: 600;
         }}
-        QPushButton[primary="true"]:hover {{ background: {primary_hover}; }}
+        QPushButton[primary="true"]:enabled:hover {{ background: {primary_hover}; }}
+        QPushButton[primary="true"]:disabled {{
+            color: {disabled}; background: {well}; border-color: {well};
+        }}
         QFrame#card {{
             background: transparent; border: none; border-radius: 0px;
         }}
@@ -2813,7 +2868,7 @@ class SettingsDialog(QDialog):
         for widget in widgets:
             if widget.property("_openwand_dirty_connected"):
                 continue
-            if isinstance(widget, _FolderListEditor):
+            if isinstance(widget, (_FolderListEditor, _KokoroLanguagePicker)):
                 widget.valueChanged.connect(self._schedule_dirty_refresh)
             elif isinstance(widget, QLineEdit):
                 widget.textChanged.connect(lambda _text="", self=self: self._schedule_dirty_refresh())
@@ -5193,10 +5248,9 @@ class SettingsDialog(QDialog):
         gsv_rate_tip = "Playback sample rate OpenWand should use. The adapter resamples GPT-SoVITS output to this rate."
         self._fields["KOKORO_VOICE"] = QLineEdit()
         self._fields["KOKORO_VOICE"].setPlaceholderText("af_heart")
-        kokoro_voice_tip = "Built-in Kokoro voice name, such as af_heart, af_bella, af_sky, am_adam, or am_michael."
-        self._fields["KOKORO_LANG_CODE"] = QLineEdit()
-        self._fields["KOKORO_LANG_CODE"].setPlaceholderText("a")
-        kokoro_lang_tip = "Kokoro language code. Use a for American English, b for British English, e for Spanish, f for French."
+        kokoro_voice_tip = "Built-in Kokoro voice name, such as af_heart (English), zf_xiaobei or zm_yunxi (Mandarin)."
+        self._fields["KOKORO_LANG_CODE"] = _KokoroLanguagePicker()
+        kokoro_lang_tip = "Choose the language for Kokoro speech. Select Custom / enter manually to enter another language code. Use a voice that matches the selected language."
         kokoro_device = _NoScrollCombo()
         for label, value in _local_speech_device_options():
             kokoro_device.addItem(label, value)
@@ -5360,7 +5414,7 @@ class SettingsDialog(QDialog):
         ))
         kf.addRow(QLabel(), self._kokoro_assets_btn)
         kf.addRow(_tooltip_label("Voice", kokoro_voice_tip), self._fields["KOKORO_VOICE"])
-        kf.addRow(_tooltip_label("Language code", kokoro_lang_tip), self._fields["KOKORO_LANG_CODE"])
+        kf.addRow(_tooltip_label("Language", kokoro_lang_tip), self._fields["KOKORO_LANG_CODE"])
         kf.addRow(_tooltip_label("Device", kokoro_device_tip), self._fields["KOKORO_DEVICE"])
         kf.addRow(_tooltip_label("Speed", kokoro_speed_tip), self._fields["KOKORO_SPEED"])
         kf.addRow(_tooltip_label("Sample rate (Hz)", kokoro_rate_tip), self._fields["KOKORO_SAMPLE_RATE"])
@@ -11594,6 +11648,15 @@ class SettingsDialog(QDialog):
         kokoro_voice = _get(self._fields["KOKORO_VOICE"]).strip()
         kokoro_lang_code = _get(self._fields["KOKORO_LANG_CODE"]).strip()
         kokoro_device = _get(self._fields["KOKORO_DEVICE"]).strip()
+        if provider == "kokoro":
+            from core import optional_deps
+            self._start_async_test(
+                "tts_test", self._tts_test_status_lbl,
+                lambda: optional_deps.kokoro_test_connection_subprocess(
+                    kokoro_voice, kokoro_lang_code, kokoro_device,
+                ),
+            )
+            return
         self._start_async_test(
             "tts_test",
             self._tts_test_status_lbl,
@@ -13291,7 +13354,7 @@ def _sep(visible: bool = False) -> QFrame:
 
 def _set(widget, value: str):
     """Set *value* on a combo/line/text-edit widget, honoring custom-value rules."""
-    if isinstance(widget, _FolderListEditor):
+    if isinstance(widget, (_FolderListEditor, _KokoroLanguagePicker)):
         widget.setText(value)
     elif isinstance(widget, QComboBox):
         if value == "auto" and widget.property("legacy_auto_means_on"):
@@ -13327,7 +13390,7 @@ def _set(widget, value: str):
 
 def _get(widget) -> str:
     """Return the current text/data value of a combo/line/text-edit widget."""
-    if isinstance(widget, _FolderListEditor):
+    if isinstance(widget, (_FolderListEditor, _KokoroLanguagePicker)):
         return widget.text()
     if isinstance(widget, QComboBox):
         data = widget.currentData()
