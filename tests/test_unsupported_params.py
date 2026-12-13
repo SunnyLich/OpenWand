@@ -196,3 +196,40 @@ def test_stream_openai_compat_plain_self_heals(monkeypatch):
     assert out == "hi"
     assert "temperature" in calls[0]       # first attempt sent it
     assert "temperature" not in calls[1]   # retry dropped it
+
+
+def test_gemini_requests_carry_the_reasoning_effort(monkeypatch):
+    """Gemini thinks at its default depth, slowly, unless the request names an effort."""
+    from contextlib import contextmanager
+    from types import SimpleNamespace as NS
+
+    import config
+    import core.llm_clients.client as client
+
+    sent = []
+
+    @contextmanager
+    def _stream():
+        delta = NS(content="hi", tool_calls=None)
+        yield iter([NS(choices=[NS(delta=delta, finish_reason="stop")], usage=None)])
+
+    class _Completions:
+        def create(self, **kwargs):
+            sent.append(dict(kwargs))
+            return _stream()
+
+    wire = NS(chat=NS(completions=_Completions()))
+    monkeypatch.setattr(config, "CHAT_REASONING_EFFORT", "low", raising=False)
+
+    def sent_effort(provider, effort):
+        sent.clear()
+        list(client._stream_openai_compat(
+            "hi", None, "test-reasoning-model", wire, provider=provider, reasoning_effort=effort,
+        ))
+        return sent[0].get("reasoning_effort")
+
+    assert sent_effort("google", "none") == "none"
+    assert sent_effort("google", None) == "low"  # the configured chat effort
+    assert sent_effort("google", "xhigh") == "high"  # Gemini's highest
+    assert sent_effort("google", "bogus") is None
+    assert sent_effort("groq", "low") is None  # other compatible providers are unchanged

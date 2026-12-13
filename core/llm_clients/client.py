@@ -2461,6 +2461,33 @@ def _with_responses_reasoning(
     return current
 
 
+# Gemini's OpenAI-compatible endpoint takes these reasoning_effort values.
+_GOOGLE_REASONING_EFFORTS = {"none", "minimal", "low", "medium", "high"}
+
+
+def _apply_chat_reasoning(
+    kwargs: dict,
+    *,
+    provider: str,
+    reasoning_effort: str | None = None,
+) -> None:
+    """Send the reasoning effort to Gemini's OpenAI-compatible endpoint.
+
+    Without it Gemini thinks at its default depth: a one-word reply took 8-20 s
+    instead of about 3 s. ``None`` means the configured chat effort. A value the
+    endpoint rejects is dropped by the usual unsupported-field retry.
+    """
+    if provider != "google":
+        return
+    if reasoning_effort is None:
+        effort = _chat_reasoning_effort()
+    else:
+        effort = str(reasoning_effort or "").strip().lower()
+    effort = "high" if effort == "xhigh" else effort
+    if effort in _GOOGLE_REASONING_EFFORTS:
+        kwargs["reasoning_effort"] = effort
+
+
 def _recover_openai_compat_kwargs(
     provider: str, model: str, kwargs: dict, exc: Exception
 ) -> dict | None:
@@ -5040,6 +5067,7 @@ def _stream_single_response_route(
             json_mode=json_mode,
             history=history,
             system_prompt=system_prompt,
+            reasoning_effort=reasoning_effort,
         )
     elif provider == "anthropic":
         yield from _stream_anthropic(
@@ -5156,6 +5184,7 @@ def _stream_openai_compat(
     json_mode: bool = False,
     history: list[dict] | None = None,
     system_prompt: str | None = None,
+    reasoning_effort: str | None = None,
 ) -> Generator[str, None, None]:
     """Stream openai compat."""
     import json as _json
@@ -5242,6 +5271,7 @@ def _stream_openai_compat(
     # uses its own per-model maximum. None means "unspecified" -> a safe default.
     if max_tokens != 0:
         _apply_max_output(kwargs, model, max_tokens or _QUERY_DEFAULT_MAX_TOKENS)
+    _apply_chat_reasoning(kwargs, provider=provider, reasoning_effort=reasoning_effort)
     if tools:
         kwargs["tools"] = tools
         if cap.supports_parallel_tools is True:
@@ -5293,6 +5323,7 @@ def _stream_openai_compat(
             json_mode=json_mode,
             history=history,
             system_prompt=system_prompt,
+            reasoning_effort=reasoning_effort,
         )
 
     if tools and not allow_screenshot_tool and not image_base64:
@@ -5387,6 +5418,7 @@ def _stream_openai_compat(
                 json_mode=json_mode,
                 history=history,
                 system_prompt=system_prompt,
+                reasoning_effort=reasoning_effort,
             )
             return
         if tools and _tools_not_supported_error(exc):
@@ -5541,6 +5573,7 @@ def _stream_openai_compat(
         _apply_sampling(follow_up_kwargs, current_model, 0.5 if temperature is None else temperature)
         if max_tokens != 0:
             _apply_max_output(follow_up_kwargs, current_model, max_tokens or _QUERY_DEFAULT_MAX_TOKENS)
+        _apply_chat_reasoning(follow_up_kwargs, provider=provider, reasoning_effort=reasoning_effort)
         if tools and not vision_mode:
             follow_up_kwargs["tools"] = tools
         _emit_live_progress("Preparing response...")
