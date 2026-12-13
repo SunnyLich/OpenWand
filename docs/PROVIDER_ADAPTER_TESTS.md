@@ -146,7 +146,7 @@ unsupported-parameter, SDK-client, and catalogue tests also passed: **127 tests
 plus 53 subtests**. Their JUnit report is
 `reports/provider-adapters/existing-regressions.xml`. Ruff and diff whitespace
 checks passed. Standard-library temporary directories were directed inside this
-repository for these checks because this Windows sandbox's system temp directory
+repository for these checks because the Windows test machine's system temp directory
 denied access to child directories.
 
 | Suite | Passed | Expected failures | Live skipped |

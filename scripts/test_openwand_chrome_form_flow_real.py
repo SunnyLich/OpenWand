@@ -32,7 +32,7 @@ def inner() -> int:
 
     executable = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
     fixture = ROOT / "scripts" / "fixtures" / "browser_form.html"
-    screenshot = ROOT / ".codex_tmp" / "chrome-form-api-after.png"
+    screenshot = ROOT / "outputs" / "chrome-form-api-after.png"
     screenshot.parent.mkdir(parents=True, exist_ok=True)
     if not executable.is_file():
         raise FileNotFoundError(executable)

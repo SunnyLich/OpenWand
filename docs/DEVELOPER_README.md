@@ -66,7 +66,7 @@ to keep full runtime logs during local debugging.
   tool definitions.
 - `tests/` covers settings, routing, worker boundaries, UI helpers, memory,
   agent behavior, addon behavior, and platform safety.
-- `private/`, `.agents/`, and other local-only folders are developer workspace
+- `private/` and other local-only folders are developer workspace
   scratch areas; stable app behavior should live in the tracked runtime,
   `core/`, `ui/`, addon, script, or test folders above.
 

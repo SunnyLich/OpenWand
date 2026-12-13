@@ -3,6 +3,10 @@
 The microphone pipeline captures normalized float32 mono PCM.  This module keeps
 the provider boundary small: encode that PCM as a standard WAV, submit it to
 Cloudflare's Workers AI REST endpoint, and return only the transcript text.
+
+Settings imports this module in the UI process, so nothing here may load NumPy
+until a real recording needs converting. Loading it there freezes the whole UI
+while the process's stdin reader is waiting for a message.
 """
 from __future__ import annotations
 
@@ -11,9 +15,10 @@ import io
 import math
 import wave
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import numpy as np
+if TYPE_CHECKING:
+    import numpy as np
 
 DEFAULT_MODEL = "@cf/openai/whisper-large-v3-turbo"
 API_ROOT = "https://api.cloudflare.com/client/v4/accounts"
@@ -27,11 +32,17 @@ class CloudflareSTTConfigurationError(CloudflareSTTError):
     """Raised when required Cloudflare credentials are missing."""
 
 
-def _wav_base64(audio: np.ndarray, sample_rate: int) -> str:
-    """Encode mono float PCM as a base64 WAV accepted by Workers AI."""
+def _pcm16(audio: np.ndarray) -> bytes:
+    """Convert normalized float PCM to 16-bit little-endian PCM."""
+    import numpy as np
+
     samples = np.asarray(audio, dtype="float32").reshape(-1)
     samples = np.nan_to_num(samples, nan=0.0, posinf=1.0, neginf=-1.0)
-    pcm = (np.clip(samples, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+    return (np.clip(samples, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+
+
+def _wav_base64(pcm: bytes, sample_rate: int) -> str:
+    """Encode mono 16-bit PCM as a base64 WAV accepted by Workers AI."""
     out = io.BytesIO()
     with wave.open(out, "wb") as wav:
         wav.setnchannels(1)
@@ -66,7 +77,7 @@ def _error_detail(response: Any) -> str:
 
 
 def transcribe(
-    audio: np.ndarray,
+    audio: np.ndarray | bytes,
     *,
     account_id: str,
     api_token: str,
@@ -77,7 +88,11 @@ def transcribe(
     timeout_seconds: float = 90.0,
     post: Callable[..., Any] | None = None,
 ) -> str:
-    """Transcribe one mono PCM buffer using Cloudflare Workers AI."""
+    """Transcribe one mono PCM buffer using Cloudflare Workers AI.
+
+    ``audio`` is normalized float PCM, or bytes that are already 16-bit
+    little-endian PCM.
+    """
     account_id = str(account_id or "").strip()
     api_token = str(api_token or "").strip()
     model = str(model or DEFAULT_MODEL).strip()
@@ -90,8 +105,8 @@ def transcribe(
     if sample_rate <= 0:
         raise ValueError("sample_rate must be positive")
 
-    samples = np.asarray(audio, dtype="float32").reshape(-1)
-    if not samples.size:
+    pcm = audio if isinstance(audio, bytes) else _pcm16(audio)
+    if not pcm:
         return ""
     if post is None:
         import requests
@@ -99,7 +114,7 @@ def transcribe(
         post = requests.post
 
     payload: dict[str, Any] = {
-        "audio": _wav_base64(samples, sample_rate),
+        "audio": _wav_base64(pcm, sample_rate),
         "task": "transcribe",
         "vad_filter": True,
         "beam_size": max(1, min(int(beam_size), 10)),
@@ -173,7 +188,7 @@ def test_connection(
     """Run a tiny silent inference to verify credentials and model access."""
     try:
         text = transcribe(
-            np.zeros(8_000, dtype="float32"),
+            bytes(16_000),  # half a second of 16-bit silence at 16 kHz
             account_id=account_id,
             api_token=api_token,
             sample_rate=16_000,

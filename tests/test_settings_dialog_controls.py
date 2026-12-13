@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -274,6 +275,79 @@ def test_tts_voice_tab_exposes_stt_settings():
     finally:
         tab.deleteLater()
         app.processEvents()
+
+
+_PRESS_CLOUDFLARE_TEST_LIKE_UI_HOST = """
+import os, sys, threading, time
+from types import SimpleNamespace
+
+# ui_host's protocol thread spends its life blocked in this read. While it is, numpy never
+# finishes loading (its OpenBLAS queries stdin as it starts) and the whole UI freezes.
+threading.Thread(target=lambda: os.read(0, 1), daemon=True).start()
+time.sleep(0.5)
+
+import base64, io, wave
+
+import requests
+
+sent = []
+
+def send(_adapter, request, **_kwargs):  # every request stops here; nothing leaves the computer
+    import json
+    sent.append((request.url, json.loads(request.body)))
+    reply = requests.Response()
+    reply.status_code = 200
+    reply._content = b'{"success": true, "result": {"text": ""}}'
+    return reply
+
+requests.adapters.HTTPAdapter.send = send
+
+from PySide6.QtWidgets import QApplication, QLineEdit
+app = QApplication([])
+from ui.settings_panel.dialog import SettingsDialog
+
+results = []
+
+def start_async_test(_key, _label, runner):
+    worker = threading.Thread(target=lambda: results.append(runner()), daemon=True)
+    worker.start()
+    worker.join()
+
+SettingsDialog._test_cloudflare_stt_connection(SimpleNamespace(
+    _fields={"STT_CLOUDFLARE_ACCOUNT_ID": QLineEdit("test-account")},
+    _effective_secret_value=lambda _name: "test-token",
+    _stt_active_lbl=None,
+    _start_async_test=start_async_test,
+))
+[(url, payload)] = sent
+assert "/accounts/test-account/ai/run/" in url, url
+with wave.open(io.BytesIO(base64.b64decode(payload["audio"])), "rb") as clip:
+    assert (clip.getframerate(), clip.getsampwidth(), clip.getnchannels()) == (16000, 2, 1)
+    assert clip.readframes(clip.getnframes()) == bytes(16000)  # half a second of silence
+heavy = {"numpy", "scipy", "pandas", "torch", "onnxruntime", "ctranslate2", "sounddevice"} & set(sys.modules)
+print(results, "heavy:", sorted(heavy), flush=True)
+os._exit(0)
+"""
+
+
+def test_cloudflare_stt_test_loads_no_heavy_native_module_and_never_waits_on_stdin():
+    child = subprocess.Popen(
+        [sys.executable, "-c", _PRESS_CLOUDFLARE_TEST_LIKE_UI_HOST],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        cwd=Path(__file__).resolve().parents[1],
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
+    )
+    try:
+        # Not communicate(): it would close stdin and end the blocked read.
+        child.wait(timeout=90)
+        assert (child.stdout.read().strip(), child.returncode) == (
+            "[(True, 'Cloudflare Workers AI STT is reachable.')] heavy: []", 0,
+        ), child.stderr.read()
+    finally:
+        child.kill()
+        child.wait()
+        for pipe in (child.stdin, child.stdout, child.stderr):
+            pipe.close()
 
 
 @pytest.mark.skipif(pytest.importorskip("PySide6", reason="PySide6 not installed") is None, reason="PySide6 not installed")

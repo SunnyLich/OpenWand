@@ -1,12 +1,11 @@
-# OpenWand Interaction Driver Handoff
+# OpenWand Interaction Driver Design
 
-Status: design handoff; implementation has not started.
+Status: design complete; implementation has not started.
 
-Owner: the next engineer or agent implementing OpenWand's semantic cursor/keyboard
-fallback. The canonical product and safety rules remain in
-`docs/ACTION_PLATFORM_PLAN.md`; this document is the build brief for one feature.
+This document covers one feature: OpenWand's semantic cursor/keyboard fallback.
+The canonical product and safety rules remain in `docs/ACTION_PLATFORM_PLAN.md`.
 
-## Mission
+## Goal
 
 Give a confirmed OpenWand `ActionPlan` a way to operate apps that do not expose a
 usable file or native API, while the user can keep working. The interaction
