@@ -1475,6 +1475,45 @@ def test_win_context_window_skips_openwand_foreground(monkeypatch):
     assert native_host._win_context_window_id(111) == 777
 
 
+@pytest.mark.parametrize("ordinary, expected", [({600}, 600), (set(), 500)])
+def test_win_context_window_passes_over_floating_and_minimized_windows(monkeypatch, ordinary, expected):
+    """Clicking OpenWand's icon reads the app behind it, not another app's overlay or a minimized window."""
+    import ctypes
+    from types import SimpleNamespace
+
+    below = {111: 500, 500: 600, 600: 0}  # OpenWand icon, another app's overlay, Paint.NET
+    user32 = SimpleNamespace(GetWindow=lambda hwnd, _rel: below.get(int(hwnd), 0), GetTopWindow=lambda _h: 111)
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(user32=user32), raising=False)
+    monkeypatch.setattr(native_host, "IS_WIN", True)
+    monkeypatch.setattr(native_host, "_win_is_external_context_window", lambda hwnd: hwnd in {500, 600})
+    monkeypatch.setattr(native_host, "_win_is_ordinary_app_window", lambda hwnd: hwnd in ordinary)
+    monkeypatch.setattr(native_host, "_win_is_openwand_ui_window", lambda hwnd: hwnd == 111)
+    monkeypatch.setattr(native_host, "_win_monitor", lambda _hwnd: 1)
+
+    assert native_host._win_find_external_context_window(111) == expected
+
+
+@pytest.mark.parametrize("paint_monitor, expected", [(1, 700), (2, 600)])
+def test_win_context_window_prefers_the_app_next_to_openwand(monkeypatch, paint_monitor, expected):
+    """With two monitors, the icon reads the app on its own screen, not the last app clicked elsewhere."""
+    import ctypes
+    from types import SimpleNamespace
+
+    # OpenWand icon (monitor 1), Claude last used (monitor 2), Paint.NET.
+    below = {111: 600, 600: 700, 700: 0}
+    user32 = SimpleNamespace(GetWindow=lambda hwnd, _rel: below.get(int(hwnd), 0), GetTopWindow=lambda _h: 111)
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(user32=user32), raising=False)
+    monkeypatch.setattr(native_host, "IS_WIN", True)
+    monkeypatch.setattr(native_host, "_win_is_external_context_window", lambda hwnd: hwnd in {600, 700})
+    monkeypatch.setattr(native_host, "_win_is_ordinary_app_window", lambda hwnd: hwnd in {600, 700})
+    monkeypatch.setattr(native_host, "_win_is_openwand_ui_window", lambda hwnd: hwnd == 111)
+    monitors = {111: 1, 600: 2, 700: paint_monitor}
+    monkeypatch.setattr(native_host, "_win_monitor", lambda hwnd: monitors[hwnd])
+
+    # Paint.NET on the icon's screen wins; otherwise the last app used anywhere.
+    assert native_host._win_find_external_context_window(111) == expected
+
+
 def test_win_openwand_window_detection_uses_supervisor_process_tree(monkeypatch):
     """OpenWand-owned helper windows must not become foreground context targets."""
     monkeypatch.setenv("OPENWAND_SUPERVISOR_PID", "100")
@@ -1853,3 +1892,49 @@ def test_linux_get_browser_window_prefers_hotkey_window(monkeypatch):
 
     assert win.hwnd == 77
     assert win.process_name == "firefox"
+
+
+def _fake_open_apps(monkeypatch, windows):
+    """windows: hwnd -> (program, title, minimized), front to back."""
+    import types
+
+    fake = types.ModuleType("core.platform.windows_screen_guide")
+    fake.app_windows = lambda *, is_own: list(windows)
+    monkeypatch.setitem(sys.modules, "core.platform.windows_screen_guide", fake)
+    monkeypatch.setattr(native_host, "IS_WIN", True)
+    monkeypatch.setattr(native_host, "_win_window_pid", lambda hwnd: hwnd)
+    monkeypatch.setattr(native_host, "_win_process_name", lambda pid: windows[pid][0])
+    monkeypatch.setattr(native_host, "_win_window_title", lambda hwnd: windows[hwnd][1])
+    monkeypatch.setattr(native_host, "_win_is_minimized", lambda hwnd: windows[hwnd][2])
+
+
+def test_screen_guide_app_search_prefers_the_program_over_a_title_mention(monkeypatch):
+    _fake_open_apps(monkeypatch, {
+        1: ("msedge.exe", "How to use Word - Microsoft Edge", False),
+        2: ("WINWORD.EXE", "Report.docx - Word", True),
+        3: ("WINWORD.EXE", "Notes.docx - Word", False),
+    })
+
+    # A browser tab about Word loses to Word itself; the visible Word window beats the minimized one.
+    assert native_host.screen_guide_find_app("Word")["window_id"] == 3
+
+
+def test_screen_guide_app_search_prefers_the_most_recent_window_of_the_app(monkeypatch):
+    _fake_open_apps(monkeypatch, {
+        1: ("paintdotnet.exe", "*未命名 - Paint.NET 5.1.12", False),
+        2: ("paintdotnet.exe", "old.png - Paint.NET 5.1.12", False),
+    })
+
+    assert native_host.screen_guide_find_app("Paint.NET")["window_id"] == 1
+
+
+def test_screen_guide_app_search_never_lists_window_titles(monkeypatch):
+    _fake_open_apps(monkeypatch, {
+        1: ("Discord.exe", "Family - Discord", False),
+        2: ("msedge.exe", "Bank statement - Microsoft Edge", False),
+        3: ("msedge.exe", "Reddit - Microsoft Edge", False),
+    })
+
+    result = native_host.screen_guide_find_app("Photoshop")
+
+    assert result == {"window_id": 0, "open_apps": ["Discord", "msedge"]}

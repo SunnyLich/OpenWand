@@ -1090,3 +1090,26 @@ class BuiltinModelToolsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+def test_screen_guide_schema_offers_the_open_programs_in_both_formats():
+    from core.llm_clients import client
+
+    anthropic = {"name": "show_screen_guide", "description": "Guide.", "input_schema": {
+        "type": "object", "properties": {"app": {"type": "string"}},
+    }}
+    openai = {"type": "function", "function": {"name": "show_screen_guide", "description": "Guide.", "parameters": {
+        "type": "object", "properties": {"app": {"type": "string"}},
+    }}}
+    other = {"name": "web_search", "description": "Search.", "input_schema": {"type": "object"}}
+    client.set_live_screen_guide_apps(["paintdotnet"])
+    try:
+        first, second, third = client._with_live_screen_guide_apps([anthropic, openai, other])
+    finally:
+        client.set_live_screen_guide_apps(None)
+
+    assert first["input_schema"]["properties"]["app"]["enum"] == ["paintdotnet"]
+    assert second["function"]["parameters"]["properties"]["app"]["enum"] == ["paintdotnet"]
+    assert third is other
+    assert client._with_live_screen_guide_apps([anthropic]) == [anthropic]

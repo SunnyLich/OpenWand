@@ -757,3 +757,38 @@ def test_harness_inline_images_survive_forwarding_and_are_deduplicated(record_ct
     result = handlers.HANDLERS["brain.chat"](ctx, messages=[{"role": "user", "content": "Draw two"}],
         harness_provider="codex", memory_enabled=False)
     assert result["attachments"] == images
+
+
+@pytest.mark.parametrize("allowed, provider, offered", [
+    (["show_screen_guide"], "claude", True),
+    ([], "claude", False),
+    (["show_screen_guide"], "codex", True),
+])
+def test_chat_harness_gets_the_screen_guide_only_when_offered(record_ctx, monkeypatch, allowed, provider, offered):
+    """The supervisor decides when a guide target exists; only Claude can call OpenWand's guide."""
+    import config
+    from core import harness_clients
+    from core.harness_clients.base import HarnessResult
+
+    monkeypatch.setattr(config, "TRUST_PRIVACY_MODE", False)
+    seen: dict = {}
+
+    def fake_run(provider_name, prompt, **kwargs):
+        seen["callback"] = kwargs.get("screen_guide_callback")
+        seen["apps"] = list(kwargs.get("screen_guide_apps") or [])
+        return HarnessResult(provider_name, "Done", "session", "/repo")
+
+    monkeypatch.setattr(harness_clients, "run_harness", fake_run)
+    _events, ctx = record_ctx()
+    handlers.HANDLERS["brain.chat"](
+        ctx,
+        messages=[{"role": "user", "content": "Show me where to click to save"}],
+        memory_enabled=False,
+        harness_provider=provider,
+        conversation_owner="agent",
+        allowed_tools=allowed,
+        screen_guide_apps=["paintdotnet", "Discord"],
+    )
+
+    assert callable(seen["callback"]) is offered
+    assert seen["apps"] == (["paintdotnet", "Discord"] if offered else [])

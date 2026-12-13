@@ -20,10 +20,12 @@ from typing import Any, Protocol
 from core.actions.progress import ActionProgress, ActionProgressStage, ActionProgressUpdate
 from core.actions.telemetry import ActionTrace
 from core.attachment_source import DOCUMENT_SUFFIXES
+from core.screen_guide import APP_NOT_FOUND as SCREEN_GUIDE_APP_NOT_FOUND
 from core.screen_guide import CANCELLED as SCREEN_GUIDE_CANCELLED
 from core.screen_guide import STARTED as SCREEN_GUIDE_STARTED
 from core.screen_guide import TOOL_NAME as SCREEN_GUIDE_TOOL
 from core.screen_guide import UNAVAILABLE as SCREEN_GUIDE_UNAVAILABLE
+from core.screen_guide import read_app as read_screen_guide_app
 from core.system.env_utils import mcp_server_id_from_tool, mcp_server_override_key
 from runtime.supervisor import flow_context, flow_estimates, flow_utils, tool_inventory, tool_modes
 from runtime.supervisor.runtime_log import RuntimeEventLog, normalize_severity
@@ -5690,8 +5692,10 @@ class FlowController:
             file_access_mode = str(stored_tool_context.get("file_access_mode") or file_access_mode)
         guide_turn, guide_hwnd = self._begin_screen_guide_turn(caller)
         allowed_tools = [name for name in allowed_tools if name != SCREEN_GUIDE_TOOL]
-        if guide_hwnd:
+        screen_guide_apps: list[str] = []
+        if guide_turn and self._screen_guide_offered(caller):
             allowed_tools.append(SCREEN_GUIDE_TOOL)
+            screen_guide_apps = self._screen_guide_open_apps()
         if self._screenshot_tool_allowed(caller) and "capture_screen" not in allowed_tools:
             allowed_tools.append("capture_screen")
             if "capture_screen" not in pinned_tools:
@@ -5717,6 +5721,8 @@ class FlowController:
             "pinned_tools": pinned_tools,
             "file_access_mode": file_access_mode,
         }
+        if screen_guide_apps:
+            chat_params["screen_guide_apps"] = screen_guide_apps
         harness_mode = str(getattr(config, "CHAT_EXECUTION_MODE", "openwand") or "openwand").strip().lower()
         if harness_mode not in {"openwand", "codex", "claude"}:
             harness_mode = "openwand"
@@ -6122,33 +6128,57 @@ class FlowController:
             self._notice(message)
         self.refresh_addon_tray_actions()
 
-    def _begin_screen_guide_turn(
-        self, caller: dict[str, Any], hwnd: int | None = None,
-    ) -> tuple[int, int]:
-        """Remember the app a walkthrough may run in while the model plans it.
+    def _screen_guide_offered(self, caller: dict[str, Any]) -> bool:
+        """Whether the model may offer a screen guide this turn.
 
-        A hotkey prompt passes the window captured at hotkey time and the guide
-        may run only there. Chat passes ``None``: the app directly behind
-        OpenWand is used, never an always-on-top, tool or hidden window. Without
-        a clearly intended app the tool is not offered.
+        It may whenever the guide can run: on Windows, in every conversation
+        mode (Claude Agent gets it as an in-process tool, ChatGPT as a Codex
+        dynamic tool), unless the caller turned the tool off. The model picks
+        the app from the open programs; no app has to be in front.
         """
         import config
 
+        return (
+            sys.platform == "win32"
+            and str(getattr(config, "CHAT_EXECUTION_MODE", "openwand")).lower() in {"openwand", "claude", "codex"}
+            and tool_modes.tool_overrides(caller).get(SCREEN_GUIDE_TOOL) != "off"
+        )
+
+    def _screen_guide_open_apps(self) -> list[str]:
+        """The open programs' names, most recently used first, offered to the model as the guide's choices."""
+        found = self._safe_call(self.native, "native.screen_guide.find_app", {"name": ""}, timeout=3.0)
+        apps = found.get("open_apps") if isinstance(found, dict) else None
+        return [str(name) for name in (apps or []) if str(name)]
+
+    def _begin_screen_guide_turn(
+        self, caller: dict[str, Any], hwnd: int | None = None,
+    ) -> tuple[int, int]:
+        """Start a guide turn and find the default app for it, if there is one.
+
+        The default is the app the guide uses when the model names none. A
+        hotkey prompt passes the window captured at hotkey time; Chat passes
+        ``None`` and gets the app directly behind OpenWand, never an
+        always-on-top, tool or hidden window. Returns (turn, default window),
+        with turn 0 off Windows.
+        """
         if sys.platform != "win32":
             return 0, 0
         with self._lock:
             self._screen_guide_turn += 1
             turn = self._screen_guide_turn
-        if (
-            str(getattr(config, "CHAT_EXECUTION_MODE", "openwand")).lower() != "openwand"
-            or tool_modes.tool_overrides(caller).get(SCREEN_GUIDE_TOOL) == "off"
-            or hwnd == 0
-        ):
+        if not self._screen_guide_offered(caller) or hwnd == 0:
             return turn, 0
         target = self._safe_call(
             self.native, "native.screen_guide.target", {"window_id": int(hwnd or 0)}, timeout=2.0,
         )
         found = int(target.get("window_id") or 0) if isinstance(target, dict) else 0
+        if found:
+            log.info(
+                "screen guide default app: %r (%s)",
+                target.get("title"), target.get("process_name"),
+            )
+        else:
+            log.info("screen guide has no default app; the model can still name one (reply=%r)", target)
         return turn, found
 
     def _on_screen_guide_scan(self, data: dict[str, Any], _req_id: Any = None) -> None:
@@ -6196,22 +6226,41 @@ class FlowController:
         guide_turn: int,
         guide_hwnd: int,
         still_current: Callable[[], bool],
-    ) -> str:
-        """Show the warning when it is on, start the guide, and report what happened."""
+    ) -> dict[str, Any]:
+        """Find the app, show the warning when it is on, start the guide, and report what happened.
+
+        The model may name any open app; without a name the turn's default app
+        is used. When neither gives a window, the open apps go back to the
+        model so it can name one.
+        """
         import config
 
         def current() -> bool:
             with self._lock:
-                same_turn = bool(guide_hwnd) and guide_turn == self._screen_guide_turn
+                same_turn = guide_turn == self._screen_guide_turn
             return same_turn and still_current()
 
         if not current():
-            return SCREEN_GUIDE_UNAVAILABLE if not guide_hwnd else SCREEN_GUIDE_CANCELLED
+            # A newer turn or a stopped reply replaced this one.
+            return {"status": SCREEN_GUIDE_CANCELLED}
+        app = read_screen_guide_app(request.get("app"))
+        hwnd = int(guide_hwnd or 0)
+        if app or not hwnd:
+            found = self._safe_call(self.native, "native.screen_guide.find_app", {"name": app}, timeout=5.0)
+            found = found if isinstance(found, dict) else {}
+            hwnd = int(found.get("window_id") or 0) if app else 0
+            if not hwnd:
+                log.info("screen guide app not found: %r", app)
+                return {
+                    "status": SCREEN_GUIDE_APP_NOT_FOUND,
+                    "open_apps": [str(name) for name in (found.get("open_apps") or []) if str(name)],
+                }
+            log.info("screen guide app: %r (%s)", found.get("title"), found.get("process_name"))
         warn = bool(getattr(config, "SCREEN_GUIDE_WARNING", True))
         result = self._safe_call(
             self.ui,
             "ui.screen_guide.start",
-            {"hwnd": guide_hwnd, "steps": request.get("steps"), "warn": warn},
+            {"hwnd": hwnd, "steps": request.get("steps"), "warn": warn},
             timeout=600.0,
         )
         result = result if isinstance(result, dict) else {}
@@ -6225,7 +6274,7 @@ class FlowController:
             # The reply was stopped or replaced while the warning was open.
             self._fire(self.ui, "ui.screen_guide.stop")
             status = SCREEN_GUIDE_CANCELLED
-        return status
+        return {"status": status}
 
     def _handle_model_tool_ui_request(
         self,
@@ -6239,9 +6288,9 @@ class FlowController:
         request = payload if isinstance(payload, dict) else {}
         if request.get("action") == SCREEN_GUIDE_TOOL:
             # The brain's tool call waits for this answer, so always send one.
-            status = SCREEN_GUIDE_UNAVAILABLE
+            response: dict[str, Any] = {"status": SCREEN_GUIDE_UNAVAILABLE}
             try:
-                status = self._start_screen_guide(
+                response = self._start_screen_guide(
                     request, guide_turn=guide_turn, guide_hwnd=guide_hwnd,
                     still_current=still_current or (lambda: True),
                 )
@@ -6251,7 +6300,7 @@ class FlowController:
                 request_id = str(request.get("request_id") or "")
                 if request_id:
                     self._fire(self.brain, "brain.model_tool.ui.respond", {
-                        "request_id": request_id, "response": {"status": status},
+                        "request_id": request_id, "response": response,
                     })
             return
         if str(request.get("action") or "") != "show_virtual_workspace":
@@ -6846,8 +6895,10 @@ class FlowController:
         if configured_harness_workspace:
             params["harness_cwd"] = configured_harness_workspace
         params["allowed_tools"] = [name for name in params["allowed_tools"] if name != SCREEN_GUIDE_TOOL]
-        if guide_hwnd:
+        if guide_turn and self._screen_guide_offered(pending.caller):
             params["allowed_tools"].append(SCREEN_GUIDE_TOOL)
+            if apps := self._screen_guide_open_apps():
+                params["screen_guide_apps"] = apps
         params["use_tools"] = bool(params["allowed_tools"])
         self._discard_unused_pending_context(pending, params)
         log.info(

@@ -39,6 +39,8 @@ _FLOATING = (
 _OCR_IDLE_MS = 120_000
 # How long Windows gets to activate the app after Chat hides before the guide asks for a click.
 _FOCUS_GRACE_MS = 200
+# Wide enough for a step instruction (at most 120 characters) on two lines.
+_PLAN_WIDTH = 380
 # A capture with no text is tried again this many times, this far apart (about 2 seconds in all):
 # the app may still be drawing, or a page may be loading.
 _EMPTY_RETRIES = 4
@@ -379,6 +381,14 @@ class ScreenGuide(QObject):
         for button in (self.previous, self.next, cancel):
             button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         layout.addLayout(controls)
+        # The whole plan, so the user sees every step and where they are.
+        self.plan = QLabel()
+        self.plan.setTextFormat(Qt.TextFormat.PlainText)
+        self.plan.setWordWrap(True)
+        self.plan.setMaximumWidth(_PLAN_WIDTH)
+        self.plan.setStyleSheet("color: #c9cfee;")
+        self.plan.hide()
+        layout.addWidget(self.plan)
         self.status = QLabel()
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -445,18 +455,24 @@ class ScreenGuide(QObject):
         return target if target.alive() else None
 
     def start(self, target: WindowTarget, plan: object, hide_prompt: Callable[[], Callable[[], None] | None]) -> bool:
-        """Start guiding; never pull the app to the front.
+        """Start guiding: bring the app to the front, then show the plan's first step.
 
-        When the app is already active (the hotkey was pressed in it, or
-        Windows activated it when Chat hid) the plan's first step comes next.
-        Otherwise the dock first asks the user to click the app, and nothing is
-        captured until they do.
+        The user needn't click the app first: the guide restores and activates
+        it. Only when Windows refuses to activate it does the dock ask the user
+        to click the app, and nothing is captured until they do.
         """
         steps = read_plan(plan)
         if not steps or not target.alive():
             return False
         earlier, self.restore_prompt = self.restore_prompt, None
         self.stop(restore=False)
+        # While OpenWand's prompt still has focus, Windows lets it hand focus to the app.
+        bring_forward = getattr(target, "bring_forward", None)
+        if callable(bring_forward):
+            try:
+                bring_forward()
+            except Exception:
+                log.warning("Screen guide could not bring the app to the front", exc_info=True)
         hidden = hide_prompt()
         # A guide that replaces another keeps the first one's way back to Chat.
         self.restore_prompt = earlier or hidden
@@ -551,6 +567,8 @@ class ScreenGuide(QObject):
         screen = _screen_for(anchor)
         if screen is None:
             return
+        self.plan.setText(self._plan_text())
+        self.plan.setVisible(bool(self.steps))
         self.status.setText(status)
         self.status.setVisible(bool(status))
         self.status.setAccessibleName(status)
@@ -559,6 +577,19 @@ class ScreenGuide(QObject):
         self.dock.move(dock_position(self.dock.size(), screen.availableGeometry(), box))
         self.dock.show()
         self.dock.raise_()
+
+    def _plan_text(self) -> str:
+        """Every planned step, numbered: done steps ticked, the current one marked."""
+        lines = []
+        for index, step in enumerate(self.steps):
+            if index < self.step:
+                mark = "✓"
+            elif index == self.step and not self.focus_step:
+                mark = "▶"
+            else:
+                mark = "  "
+            lines.append(f"{mark} {index + 1}. {step['instruction']}")
+        return "\n".join(lines)
 
     def _scan(self, *, after_input: bool = False) -> None:
         self._discard_capture()

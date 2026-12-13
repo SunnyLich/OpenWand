@@ -69,6 +69,8 @@ def run_harness(
     on_event: EventCallback | None = None,
     approval_callback: ApprovalCallback | None = None,
     images: Sequence[str] = (),
+    screen_guide_callback: Callable[[dict], object] | None = None,
+    screen_guide_apps: Sequence[str] = (),
 ) -> HarnessResult:
     """Run one turn through the selected local agent harness.
 
@@ -87,6 +89,8 @@ def run_harness(
             on_event=on_event,
             approval_callback=approval_callback,
             images=images,
+            screen_guide_callback=screen_guide_callback,
+            screen_guide_apps=screen_guide_apps,
         )
     if selected == "claude":
         from core.harness_clients.claude import run_claude
@@ -98,5 +102,7 @@ def run_harness(
             cwd=cwd,
             on_event=on_event,
             approval_callback=approval_callback,
+            screen_guide_callback=screen_guide_callback,
+            screen_guide_apps=screen_guide_apps,
         )
     raise ValueError(f"unsupported harness provider: {provider!r}")

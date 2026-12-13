@@ -248,7 +248,31 @@ def test_text_reader_uses_english_or_the_users_languages_in_process(fake_ocr, en
 
     used, other = (fake_ocr.english, fake_ocr.profile) if english else (fake_ocr.profile, fake_ocr.english)
     assert used.reads == [(FRAME.pixels, (2, 2))]
-    assert other.reads == []
+    # English labels: the user's language is read first, to spot a localized app; this one isn't.
+    assert other.reads == ([(FRAME.pixels, (2, 2))] if english else [])
+
+
+def test_english_plan_on_a_chinese_app_keeps_the_chinese_reading(fake_ocr):
+    """A Chinese Paint.NET asked about in English: the English engine can't read it, so it isn't used."""
+    fake_ocr.profile = _FakeEngine(
+        [("檔案", 10, 4, 30, 12)], [("編輯", 10, 24, 30, 12)], [("檢視", 10, 44, 30, 12)], [("說明", 10, 64, 30, 12)],
+    )
+
+    labels = capture.WindowsOcr().recognize(FRAME, english=True)
+
+    assert [label.text for label in labels] == ["檔案", "編輯", "檢視", "說明"]
+    assert fake_ocr.english.reads == []
+
+
+@pytest.mark.parametrize(("texts", "expected"), [
+    (["檔案", "編輯", "檢視", "File"], True),
+    (["File", "Edit", "View", "Help", "檔案"], False),
+    (["檔案", "編輯"], False),
+    ([], False),
+])
+def test_mostly_localized_means_most_text_is_in_another_script(texts, expected):
+    labels = [capture.Label(text, (0, 0, 1, 1)) for text in texts]
+    assert capture.mostly_localized(labels) is expected
 
 
 def test_text_reader_loads_its_engines_once_and_close_releases_them(fake_ocr):

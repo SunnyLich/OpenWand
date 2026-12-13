@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import threading
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -364,6 +364,9 @@ class _Client:
             self.on_event(HarnessEvent(kind="activity", text=str(label or "Subagent activity"), attachment=payload))
 
     def _handle_server_request(self, request_id: object, method: str, params: dict[str, Any]) -> None:
+        if method == "item/tool/call":
+            self._answer_dynamic_tool(request_id, params)
+            return
         item_id = str(params.get("itemId") or "")
         item = self._items.get(item_id, {})
         if method in {"item/commandExecution/requestApproval", "item/fileChange/requestApproval"}:
@@ -441,6 +444,55 @@ class _Client:
             })
             return
         self.send({"id": request_id, "error": {"code": -32601, "message": f"Unsupported request: {method}"}})
+
+    def _answer_dynamic_tool(self, request_id: object, params: dict[str, Any]) -> None:
+        """Run OpenWand's screen guide for Codex and send the result back.
+
+        The guide waits for the user's start decision, so the reply can say
+        truthfully whether it is on screen. Any other tool name, or a turn where
+        the guide isn't offered, gets a plain "not available" result.
+        """
+        from core import screen_guide
+
+        arguments = params.get("arguments")
+        if isinstance(arguments, str):
+            try:
+                arguments = json.loads(arguments)
+            except ValueError:
+                arguments = {}
+        callback = getattr(self, "screen_guide_callback", None)
+        success = False
+        if str(params.get("tool") or "") != screen_guide.TOOL_NAME or callback is None:
+            outcome: dict[str, Any] = {"status": "unavailable", "message": "This tool isn't available in this turn."}
+        elif (request := screen_guide.guide_request(arguments if isinstance(arguments, dict) else {})) is None:
+            outcome = {"status": "invalid_plan", "message": "Provide short steps with likely UI labels."}
+        else:
+            emit(self.on_event, "progress", "ChatGPT asked for a screen guide")
+            try:
+                response = callback(request)
+            except Exception:
+                response = None
+            outcome = screen_guide.tool_outcome(response)
+            success = True
+        self.send({
+            "id": request_id,
+            "result": {
+                "contentItems": [{"type": "inputText", "text": json.dumps(outcome, ensure_ascii=False)}],
+                "success": success,
+            },
+        })
+
+
+
+def _screen_guide_dynamic_tools(apps: Sequence[str]) -> list[dict[str, Any]]:
+    """OpenWand's screen guide as a Codex dynamic tool, with this turn's open programs as choices."""
+    from core import screen_guide
+    from core.llm_clients.client import screen_guide_tool_spec
+
+    spec = screen_guide_tool_spec()
+    description, schema = screen_guide.with_open_apps(spec.description, spec.input_schema, list(apps))
+    schema = {**schema, "additionalProperties": False}
+    return [{"name": screen_guide.TOOL_NAME, "description": description, "inputSchema": schema}]
 
 
 def _client_alive(client: _Client | None) -> bool:
@@ -685,8 +737,14 @@ def run_codex(
     on_event: EventCallback | None = None,
     approval_callback: ApprovalCallback | None = None,
     images: Sequence[str] = (),
+    screen_guide_callback: Callable[[dict], object] | None = None,
+    screen_guide_apps: Sequence[str] = (),
 ) -> HarnessResult:
     """Run one prompt through a local Codex app-server process.
+
+    With ``screen_guide_callback`` the thread gets OpenWand's screen guide as
+    a dynamic tool (an experimental app-server API, already enabled at
+    initialize).
 
     ``images`` are local files attached to this turn's input. Codex embeds
     their bytes into the thread when the turn starts, so callers may delete
@@ -725,29 +783,38 @@ def run_codex(
             client._workspace_change_recorder = WorkspaceChangeRecorder(workdir)
             client._model_thinking_announced = False
             client._active_thread_id = ""
+            client.screen_guide_callback = screen_guide_callback
+            dynamic_tools = _screen_guide_dynamic_tools(screen_guide_apps) if screen_guide_callback else []
             emit(on_event, "status", "Opening conversation in ChatGPT...")
             thread_id = str(session_id or "").strip()
             if thread_id:
+                resume_params: dict[str, Any] = {
+                    "threadId": thread_id,
+                    "developerInstructions": system_prompt,
+                }
                 try:
-                    resumed = client.request(
-                        "thread/resume",
-                        {
-                            "threadId": thread_id,
-                            "developerInstructions": system_prompt,
-                        },
-                    )
+                    if dynamic_tools:
+                        try:
+                            # Replaces the thread's stored tools, so the guide's
+                            # open-program choices are current for this turn.
+                            resumed = client.request("thread/resume", {**resume_params, "dynamicTools": dynamic_tools})
+                        except CodexAppServerError:
+                            # A Codex release that can't take dynamicTools on resume.
+                            resumed = client.request("thread/resume", resume_params)
+                    else:
+                        resumed = client.request("thread/resume", resume_params)
                     thread = resumed.get("thread") if isinstance(resumed.get("thread"), dict) else {}
                     thread_id = str(thread.get("id") or thread_id)
                 except CodexAppServerError:
                     thread_id = ""
             if not thread_id:
-                started = client.request(
-                    "thread/start",
-                    {
-                        "cwd": str(workdir),
-                        "developerInstructions": system_prompt,
-                    },
-                )
+                start_params: dict[str, Any] = {
+                    "cwd": str(workdir),
+                    "developerInstructions": system_prompt,
+                }
+                if dynamic_tools:
+                    start_params["dynamicTools"] = dynamic_tools
+                started = client.request("thread/start", start_params)
                 thread = started.get("thread") if isinstance(started.get("thread"), dict) else {}
                 thread_id = str(thread.get("id") or "")
             if not thread_id:

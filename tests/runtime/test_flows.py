@@ -3101,7 +3101,8 @@ def test_add_context_without_text_falls_back_to_notice():
     assert ui.last_call("ui.reply.notice")["params"]["text"].startswith("No selected")
 
 
-def test_read_selection_aloud_speaks_selected_text_without_model(monkeypatch):
+@pytest.mark.parametrize("supplied_text", [None, "read this out loud"])
+def test_read_selection_aloud_speaks_selected_text_without_model(monkeypatch, supplied_text):
     """Verify read-selection-aloud uses selected text and local TTS only."""
     monkeypatch.setattr(config, "TTS_PROVIDER", "kokoro", raising=False)
     native = FakeWorker({"native.context.snapshot": context_handler(selected="read this out loud")})
@@ -3122,12 +3123,15 @@ def test_read_selection_aloud_speaks_selected_text_without_model(monkeypatch):
     )
     flow, native, ui, brain, audio = make_flow(native=native, audio=audio)
 
-    flow.read_selection_aloud()
+    flow.read_selection_aloud(supplied_text)
 
     assert not brain.calls_for("brain.query")
-    snapshot = native.last_call("native.context.snapshot")["params"]
-    assert snapshot["include_selection"] is True
-    assert snapshot["include_clipboard"] is False
+    if supplied_text is None:
+        snapshot = native.last_call("native.context.snapshot")["params"]
+        assert snapshot["include_selection"] is True
+        assert snapshot["include_clipboard"] is False
+    else:
+        assert not native.calls_for("native.context.snapshot")
     assert audio.last_call("audio.tts.synthesize")["params"]["text"] == "read this out loud"
     assert audio.last_call("audio.play_file")["params"]["path"] == "selection.wav"
     assert ui.last_call("ui.reply.reading")["params"]["text"] == "read this out loud"
@@ -8097,19 +8101,24 @@ def test_chat_request_forwards_live_file_activity_to_monitor_link():
 GUIDE_STEPS = [{"instruction": "Click File", "labels": ["File"]}]
 
 
-def _guide_flow(method, monkeypatch, *, start=None, target=42, warning=True, holder=None):
+def _guide_flow(
+    method, monkeypatch, *, start=None, target=42, warning=True, holder=None, mode="openwand",
+    app=None, find_app=None,
+):
     """Run one prompt whose model asks for a guide; return the fakes and what it saw."""
-    monkeypatch.setattr(config, "CHAT_EXECUTION_MODE", "openwand")
+    monkeypatch.setattr(config, "CHAT_EXECUTION_MODE", mode)
     monkeypatch.setattr(config, "SCREEN_GUIDE_WARNING", warning, raising=False)
     monkeypatch.setattr(flows_module, "sys", type("Windows", (), {"platform": "win32"}))
     seen: dict[str, Any] = {}
 
     def model_stream(params, on_event):
         seen["tools"] = list(params["allowed_tools"])
+        seen["apps"] = list(params.get("screen_guide_apps") or [])
         if SCREEN_GUIDE_TOOL in params["allowed_tools"]:
-            on_event("model_tool.ui.request", {
-                "action": SCREEN_GUIDE_TOOL, "steps": GUIDE_STEPS, "request_id": "guide-request",
-            }, 1)
+            request = {"action": SCREEN_GUIDE_TOOL, "steps": GUIDE_STEPS, "request_id": "guide-request"}
+            if app:
+                request["app"] = app
+            on_event("model_tool.ui.request", request, 1)
         on_event("reply.done", {"text": "Done."}, 1)
         return {"text": "Done."}
 
@@ -8117,6 +8126,7 @@ def _guide_flow(method, monkeypatch, *, start=None, target=42, warning=True, hol
         "native.screen_guide.target": lambda params: {
             "window_id": target if params.get("window_id") in (0, target) else 0,
         },
+        "native.screen_guide.find_app": lambda _params: dict(find_app or {"window_id": 0, "open_apps": []}),
     })
     brain = FakeWorker(
         handlers={"brain.screen_guide.resolve": lambda _: {"row": 0, "step": 0, "advance": True}},
@@ -8167,11 +8177,49 @@ def test_screen_guide_tool_reaches_the_original_window(method, monkeypatch):
 
 
 @pytest.mark.parametrize("method", ["brain.chat", "brain.query"])
-def test_screen_guide_is_not_offered_without_a_clear_target(method, monkeypatch):
-    _flow, _native, ui, _brain, seen = _guide_flow(method, monkeypatch, target=0)
+def test_screen_guide_is_offered_without_an_app_in_front(method, monkeypatch):
+    """No app has to be behind OpenWand: without one the model gets the open apps to choose from."""
+    open_apps = ["*未命名 - Paint.NET 5.1.12", "Claude"]
+    _flow, _native, ui, brain, seen = _guide_flow(
+        method, monkeypatch, target=0, find_app={"window_id": 0, "open_apps": open_apps},
+    )
 
-    assert SCREEN_GUIDE_TOOL not in seen["tools"]
+    assert SCREEN_GUIDE_TOOL in seen["tools"]
     assert not ui.calls_for("ui.screen_guide.start")
+    assert _guide_answer(brain) == {"status": "app_not_found", "open_apps": open_apps}
+
+
+@pytest.mark.parametrize("method", ["brain.chat", "brain.query"])
+def test_the_model_gets_the_open_programs_to_choose_from(method, monkeypatch):
+    _flow, _native, _ui, _brain, seen = _guide_flow(
+        method, monkeypatch, find_app={"window_id": 0, "open_apps": ["paintdotnet", "Discord"]},
+    )
+
+    assert seen["apps"] == ["paintdotnet", "Discord"]
+
+
+@pytest.mark.parametrize("method", ["brain.chat", "brain.query"])
+def test_screen_guide_runs_in_the_app_the_model_names(method, monkeypatch):
+    """The model can guide any open app, not only the one OpenWand was opened over."""
+    _flow, native, ui, brain, _seen = _guide_flow(
+        method, monkeypatch, app="Paint.NET",
+        find_app={"window_id": 99, "title": "*未命名 - Paint.NET 5.1.12", "process_name": "paintdotnet.exe"},
+    )
+
+    assert native.last_call("native.screen_guide.find_app")["params"] == {"name": "Paint.NET"}
+    assert ui.last_call("ui.screen_guide.start")["params"]["hwnd"] == 99
+    assert _guide_answer(brain) == {"status": "started"}
+
+
+@pytest.mark.parametrize("mode, offered", [("claude", True), ("codex", True)])
+def test_screen_guide_follows_the_conversation_runner(mode, offered, monkeypatch):
+    """Claude Agent gets the guide as an in-process tool, ChatGPT as a Codex dynamic tool."""
+    _flow, _native, ui, brain, seen = _guide_flow("brain.chat", monkeypatch, mode=mode)
+
+    assert (SCREEN_GUIDE_TOOL in seen["tools"]) is offered
+    assert bool(ui.calls_for("ui.screen_guide.start")) is offered
+    if offered:
+        assert _guide_answer(brain) == {"status": "started"}
 
 
 def test_hotkey_prompt_without_a_captured_window_never_guesses_one(monkeypatch):

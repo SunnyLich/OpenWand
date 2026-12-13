@@ -398,8 +398,62 @@ def _win_is_external_context_window(hwnd: int) -> bool:
         return False
 
 
+def _win_is_ordinary_app_window(hwnd: int) -> bool:
+    """Whether a window is one the user works in, not a hidden or floating helper.
+
+    Minimized, cloaked (hidden by Windows), always-on-top, tool and
+    no-activate windows still count as visible and often have titles, such as
+    another app's overlay or a minimized window. They are not the app the user
+    was just using.
+    """
+    if not IS_WIN or not hwnd:
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        handle = wintypes.HWND(int(hwnd))
+        if user32.IsIconic(handle):
+            return False
+        user32.GetWindowLongW.restype = ctypes.c_long
+        extended = int(user32.GetWindowLongW(handle, -20)) & 0xFFFFFFFF  # GWL_EXSTYLE
+        if extended & (0x00000080 | 0x08000000 | 0x00000008):  # TOOLWINDOW | NOACTIVATE | TOPMOST
+            return False
+        cloaked = ctypes.c_int(0)
+        try:
+            ctypes.windll.dwmapi.DwmGetWindowAttribute(
+                handle, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked),  # DWMWA_CLOAKED
+            )
+        except OSError:
+            cloaked.value = 0
+        return not cloaked.value
+    except Exception:
+        return False
+
+
+def _win_monitor(hwnd: int) -> int:
+    """The monitor a window is mostly on (nearest one when off-screen), or 0."""
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        return int(user32.MonitorFromWindow(int(hwnd), 2) or 0)  # MONITOR_DEFAULTTONEAREST
+    except Exception:
+        return 0
+
+
 def _win_find_external_context_window(start_hwnd: int) -> int:
-    """Handle win find external context window for runtime workers native host."""
+    """Return the app window behind ``start_hwnd`` (usually OpenWand's own window).
+
+    Clicking OpenWand's icon makes the icon the foreground window, so the app
+    is found below it in the window stack. An ordinary app window on the same
+    monitor as OpenWand's window comes first: with two monitors, the app next
+    to the icon is the one the user means, even if they last clicked something
+    on the other screen. Then any ordinary app window, so a minimized window
+    or another app's floating overlay can't stand in for it. Without one, the
+    first visible titled window is used as before.
+    """
     if not IS_WIN:
         return 0
     try:
@@ -407,9 +461,13 @@ def _win_find_external_context_window(start_hwnd: int) -> int:
 
         user32 = ctypes.windll.user32
         gw_hwndnext = 2
-        hwnd = user32.GetWindow(int(start_hwnd or 0), gw_hwndnext) if start_hwnd else 0
-        if not hwnd:
-            hwnd = user32.GetTopWindow(0)
+        first = user32.GetWindow(int(start_hwnd or 0), gw_hwndnext) if start_hwnd else 0
+        if not first:
+            first = user32.GetTopWindow(0)
+        monitor = _win_monitor(start_hwnd) if start_hwnd and _win_is_openwand_ui_window(start_hwnd) else 0
+        ordinary = 0
+        fallback = 0
+        hwnd = first
         seen: set[int] = set()
         while hwnd and len(seen) < 200:
             hwnd_i = int(hwnd)
@@ -417,11 +475,15 @@ def _win_find_external_context_window(start_hwnd: int) -> int:
                 break
             seen.add(hwnd_i)
             if _win_is_external_context_window(hwnd_i):
-                return hwnd_i
+                if _win_is_ordinary_app_window(hwnd_i):
+                    if not monitor or _win_monitor(hwnd_i) == monitor:
+                        return hwnd_i
+                    ordinary = ordinary or hwnd_i
+                fallback = fallback or hwnd_i
             hwnd = user32.GetWindow(hwnd_i, gw_hwndnext)
+        return ordinary or fallback
     except Exception:
         return 0
-    return 0
 
 
 def _win_context_window_id(raw_hwnd: int = 0) -> int:
@@ -609,6 +671,9 @@ def screen_guide_target(window_id: int = 0) -> dict[str, Any]:
 
         hwnd = find_guide_window(int(window_id or 0), is_own=_win_is_openwand_ui_window)
     except Exception:
+        import traceback
+
+        print("[native] screen guide window check failed:\n" + traceback.format_exc(), file=sys.stderr, flush=True)
         hwnd = 0
     if not hwnd:
         return {"window_id": 0}
@@ -616,6 +681,76 @@ def screen_guide_target(window_id: int = 0) -> dict[str, Any]:
         "window_id": hwnd,
         "title": _win_window_title(hwnd),
         "process_name": _win_process_name(_win_window_pid(hwnd)),
+    }
+
+
+def _app_name_key(text: str) -> str:
+    """Letters and digits only, case-folded: "Paint.NET" and "*Untitled - paint.net 5.1" share "paintnet"."""
+    return "".join(ch for ch in str(text or "").casefold() if ch.isalnum())
+
+
+def _win_is_minimized(hwnd: int) -> bool:
+    try:
+        import ctypes
+
+        return bool(ctypes.windll.user32.IsIconic(int(hwnd)))
+    except Exception:
+        return False
+
+
+def screen_guide_find_app(name: str = "") -> dict[str, Any]:
+    """Find the open app window the model named for a screen guide.
+
+    A match on the program's name beats a match in a window title, so "Word"
+    finds Word rather than a browser tab about Word. Among equal matches a
+    visible window beats a minimized one, and the most recently used (front-
+    most) comes first. Minimized apps still count: the guide restores them.
+
+    Without a match, the model gets the open programs' names only. Window
+    titles can hold private text (documents, chats, tabs), so they never
+    leave the PC.
+    """
+    if not IS_WIN:
+        return {"window_id": 0, "open_apps": []}
+    try:
+        from core.platform.windows_screen_guide import app_windows
+
+        windows = app_windows(is_own=_win_is_openwand_ui_window)
+    except Exception:
+        import traceback
+
+        print("[native] screen guide app search failed:\n" + traceback.format_exc(), file=sys.stderr, flush=True)
+        return {"window_id": 0, "open_apps": []}
+    wanted = _app_name_key(name)
+    best, best_rank = 0, (0, False)
+    open_apps: list[str] = []
+    seen_programs: set[str] = set()
+    for hwnd in windows:  # front to back: most recently used first
+        program = _win_process_name(_win_window_pid(hwnd))
+        stem = program[:-4] if program.lower().endswith(".exe") else program
+        if stem and stem.casefold() not in seen_programs:
+            seen_programs.add(stem.casefold())
+            open_apps.append(stem)
+        if len(wanted) < 2:
+            continue
+        program_key = _app_name_key(stem)
+        if program_key == wanted:
+            score = 3
+        elif len(program_key) >= 3 and (wanted in program_key or program_key in wanted):
+            score = 2
+        elif wanted in _app_name_key(_win_window_title(hwnd)):
+            score = 1
+        else:
+            continue
+        rank = (score, not _win_is_minimized(hwnd))
+        if rank > best_rank:
+            best, best_rank = hwnd, rank
+    if not best:
+        return {"window_id": 0, "open_apps": open_apps}
+    return {
+        "window_id": best,
+        "title": _win_window_title(best),
+        "process_name": _win_process_name(_win_window_pid(best)),
     }
 
 
@@ -4377,6 +4512,7 @@ HANDLERS = {
     "native.hotkeys.reload": hotkeys_reload,
     "native.context.snapshot": context_snapshot,
     "native.screen_guide.target": screen_guide_target,
+    "native.screen_guide.find_app": screen_guide_find_app,
     "native.context.app_selection": context_app_selection,
     "native.selection.anchor.resolve": selection_anchor_resolve,
     "native.selection.anchor.release": selection_anchor_release,

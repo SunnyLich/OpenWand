@@ -16,6 +16,9 @@ MAX_ROWS = 240
 STARTED = "started"
 CANCELLED = "cancelled"
 UNAVAILABLE = "unavailable"
+APP_NOT_FOUND = "app_not_found"
+MAX_APP_NAME = 80
+MAX_OPEN_APPS = 20
 _OUTCOME_MESSAGES = {
     STARTED: (
         "The screen guide is now on screen. OpenWand highlights each control as it becomes visible "
@@ -26,8 +29,14 @@ _OUTCOME_MESSAGES = {
         "Do not say a guide started. Offer written steps instead."
     ),
     UNAVAILABLE: (
-        "The screen guide could not start because the app window is no longer available or in front. "
+        "The screen guide could not start because the app window is no longer available. "
         "Nothing is on screen. Do not say a guide started. Offer written steps instead."
+    ),
+    APP_NOT_FOUND: (
+        "The screen guide did not start: no open app matched. Nothing is on screen. "
+        "open_apps lists the open programs' names (window titles stay private). "
+        "If one of them is the app the user means, call the tool again with that name as app. "
+        "Otherwise ask the user to open the app, or offer written steps."
     ),
 }
 
@@ -118,22 +127,76 @@ def model_target(reply: str, *, row_count: int, step: int) -> dict[str, int | bo
     return {"row": row, "step": step, "advance": advance}
 
 
-def execute_tool(args: dict) -> str:
-    steps = read_plan(args.get("steps"))
+def read_apps(value: object) -> list[str]:
+    """The open programs offered to the model this turn: short names, no duplicates."""
+    apps: list[str] = []
+    for item in value if isinstance(value, list) else []:
+        name = read_app(item)
+        if name and name.casefold() not in {app.casefold() for app in apps}:
+            apps.append(name)
+    return apps[:MAX_OPEN_APPS]
+
+
+def with_open_apps(description: str, input_schema: dict, apps: object) -> tuple[str, dict]:
+    """The guide tool's description and schema with this turn's open programs as the choices for app.
+
+    The model picks one instead of guessing a name. Only program names are
+    listed: window titles can hold private text and never leave the PC.
+    """
+    names = read_apps(apps)
+    if not names:
+        return description, input_schema
+    schema = json.loads(json.dumps(input_schema))
+    app = dict((schema.get("properties") or {}).get("app") or {"type": "string"})
+    app["enum"] = names
+    app["description"] = (
+        "The open program to guide, from this list. Omit for the app the user was using. "
+        "When a program has several windows, OpenWand uses the one the user used last."
+    )
+    schema.setdefault("properties", {})["app"] = app
+    return f"{description} Open programs now: {', '.join(names)}.", schema
+
+
+def read_app(value: object) -> str:
+    """The app the model named for the guide, or "" for the app the user was using."""
+    if not isinstance(value, str):
+        return ""
+    return " ".join(value.split())[:MAX_APP_NAME]
+
+
+def guide_request(args: dict) -> dict | None:
+    """The UI request for a valid plan: its steps and, when named, the app to guide."""
+    steps = read_plan((args or {}).get("steps"))
     if not steps:
+        return None
+    request: dict = {"action": TOOL_NAME, "steps": steps}
+    if app := read_app((args or {}).get("app")):
+        request["app"] = app
+    return request
+
+
+def execute_tool(args: dict) -> str:
+    request = guide_request(args)
+    if request is None:
         return json.dumps({"status": "invalid_plan", "message": "Provide short steps with likely UI labels."})
     # The tool loop replaces this provisional status with the user's decision
     # (see tool_outcome); it never reaches the model as "requested".
     return json.dumps({
         "status": "requested",
         "message": "Waiting for the user to start the screen guide.",
-        "_openwand_ui_request": {"action": TOOL_NAME, "steps": steps},
+        "_openwand_ui_request": request,
     }, ensure_ascii=False)
 
 
-def tool_outcome(response: object) -> dict[str, str]:
+def tool_outcome(response: object) -> dict:
     """Turn the UI's answer into the result the model reads."""
     status = response.get("status") if isinstance(response, dict) else None
     if status not in _OUTCOME_MESSAGES:
         status = UNAVAILABLE
-    return {"status": status, "message": _OUTCOME_MESSAGES[status]}
+    outcome: dict = {"status": status, "message": _OUTCOME_MESSAGES[status]}
+    if status == APP_NOT_FOUND:
+        names = response.get("open_apps") if isinstance(response, dict) else None
+        outcome["open_apps"] = [
+            str(name)[:MAX_APP_NAME] for name in (names or []) if isinstance(name, str) and name.strip()
+        ][:MAX_OPEN_APPS]
+    return outcome

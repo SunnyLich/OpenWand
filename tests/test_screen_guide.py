@@ -145,6 +145,39 @@ def test_tool_outcome_only_reports_known_decisions(response, status):
     assert outcome["message"]
 
 
+def test_execute_tool_passes_the_named_app_to_the_guide():
+    steps = [{"instruction": "Click File", "labels": ["File", "檔案"]}]
+
+    named = json.loads(screen_guide.execute_tool({"app": "  Paint.NET ", "steps": steps}))
+    unnamed = json.loads(screen_guide.execute_tool({"app": 7, "steps": steps}))
+
+    assert named["_openwand_ui_request"] == {"action": screen_guide.TOOL_NAME, "steps": steps, "app": "Paint.NET"}
+    assert "app" not in unnamed["_openwand_ui_request"]
+
+
+def test_app_not_found_lists_the_open_apps_for_the_model():
+    outcome = screen_guide.tool_outcome({
+        "status": screen_guide.APP_NOT_FOUND, "open_apps": ["*未命名 - Paint.NET 5.1.12", "", 3, "Claude"],
+    })
+
+    assert outcome["status"] == screen_guide.APP_NOT_FOUND
+    assert outcome["open_apps"] == ["*未命名 - Paint.NET 5.1.12", "Claude"]
+    assert "open_apps" not in screen_guide.tool_outcome({"status": "started"})
+
+
+def test_open_programs_become_the_choices_for_app():
+    schema = {"type": "object", "properties": {"app": {"type": "string"}, "steps": {"type": "array"}}}
+
+    description, chosen = screen_guide.with_open_apps(
+        "Show a guide.", schema, ["paintdotnet", "Discord", "PAINTDOTNET", "", 3],
+    )
+
+    assert chosen["properties"]["app"]["enum"] == ["paintdotnet", "Discord"]
+    assert description.endswith("Open programs now: paintdotnet, Discord.")
+    assert "enum" not in schema["properties"]["app"]  # the shared schema is left alone
+    assert screen_guide.with_open_apps("Show a guide.", schema, []) == ("Show a guide.", schema)
+
+
 class _GuideRegistry:
     def execute(self, name, inputs):  # noqa: ANN001
         assert name == screen_guide.TOOL_NAME
@@ -345,7 +378,8 @@ def test_windows_accepts_turning_a_windows_fade_off():
 class _FakeTarget:
     """An app window the test switches between active and not active.
 
-    It has no way to be brought forward: the guide never pulls the app in front.
+    It has no way to be brought forward, like an app Windows won't activate:
+    the guide then asks the user to click it.
     """
 
     def __init__(self, name="Untitled - Notepad", *, active=False, blocked=False):
@@ -410,6 +444,31 @@ def test_guide_starts_with_the_plan_when_the_app_is_already_active(guide):
 
     assert guide.shown == ["Looking for the next step…"]
     assert not guide.focus_step and guide.step == 0
+
+
+class _ForwardTarget(_FakeTarget):
+    """An app the guide can bring to the front itself."""
+
+    def bring_forward(self):
+        self.active = True
+        return True
+
+
+@windows_qt
+def test_guide_brings_the_app_forward_and_shows_the_whole_plan(guide):
+    target = _ForwardTarget(active=False)
+
+    assert guide.start(target, PLAN, lambda: None)
+
+    # No click on the app needed: the guide activated it and went straight to the plan.
+    assert guide.shown == ["Looking for the next step…"]
+    assert not guide.focus_step and not guide.paused
+    assert guide.plan.text().splitlines() == [
+        "▶ 1. Open the File menu", "   2. Choose Export", "   3. Save the PDF",
+    ]
+    guide.step = 1
+    guide._show_status("")
+    assert guide.plan.text().splitlines()[:2] == ["✓ 1. Open the File menu", "▶ 2. Choose Export"]
 
 
 @windows_qt

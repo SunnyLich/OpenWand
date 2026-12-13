@@ -6,6 +6,7 @@ import json
 import os
 import platform
 import shutil
+from collections.abc import Callable
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
@@ -69,6 +70,43 @@ def _tool_request(tool_name: str, input_data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# The screen guide runs as an in-process MCP tool; the SDK names it
+# mcp__<server>__<tool>.
+_OPENWAND_MCP_SERVER = "openwand"
+
+
+def _screen_guide_server(callback: Callable[[dict], object], apps: Any = ()) -> tuple[Any, str]:
+    """Return the in-process MCP server offering OpenWand's screen guide, and its tool name.
+
+    The tool waits for the user's start decision (via OpenWand's UI, which
+    shows its own permission prompt), so the reply can say truthfully whether
+    the guide is on screen.
+    """
+    from claude_agent_sdk import create_sdk_mcp_server, tool
+
+    from core import screen_guide
+    from core.llm_clients.client import screen_guide_tool_spec
+
+    spec = screen_guide_tool_spec()
+    description, input_schema = screen_guide.with_open_apps(spec.description, spec.input_schema, list(apps))
+
+    @tool(screen_guide.TOOL_NAME, description, input_schema)
+    async def show_screen_guide(args: dict[str, Any]) -> dict[str, Any]:
+        request = screen_guide.guide_request(args or {})
+        if request is None:
+            text = json.dumps({"status": "invalid_plan", "message": "Provide short steps with likely UI labels."})
+            return {"content": [{"type": "text", "text": text}], "is_error": True}
+        try:
+            response = await asyncio.to_thread(callback, request)
+        except Exception:
+            response = None
+        text = json.dumps(screen_guide.tool_outcome(response), ensure_ascii=False)
+        return {"content": [{"type": "text", "text": text}]}
+
+    server = create_sdk_mcp_server(name=_OPENWAND_MCP_SERVER, tools=[show_screen_guide])
+    return server, f"mcp__{_OPENWAND_MCP_SERVER}__{screen_guide.TOOL_NAME}"
+
+
 async def _run_async(
     prompt: str,
     *,
@@ -77,6 +115,8 @@ async def _run_async(
     cwd: Path,
     on_event: EventCallback | None,
     approval_callback: ApprovalCallback | None,
+    screen_guide_callback: Callable[[dict], object] | None = None,
+    screen_guide_apps: Any = (),
 ) -> HarnessResult:
     try:
         from claude_agent_sdk import ClaudeAgentOptions, query
@@ -123,6 +163,11 @@ async def _run_async(
         "can_use_tool": can_use_tool,
         "settings": json.dumps({"fastMode": fast_mode}),
     }
+    if screen_guide_callback is not None:
+        server, tool_name = _screen_guide_server(screen_guide_callback, screen_guide_apps)
+        options_kwargs["mcp_servers"] = {_OPENWAND_MCP_SERVER: server}
+        # OpenWand asks before the guide reads a window, so the SDK needn't ask too.
+        options_kwargs["allowed_tools"] = [*options_kwargs["allowed_tools"], tool_name]
     cli_path = _claude_executable(required=False)
     if cli_path:
         options_kwargs["cli_path"] = cli_path
@@ -265,6 +310,8 @@ def run_claude(
     cwd: str | Path | None = None,
     on_event: EventCallback | None = None,
     approval_callback: ApprovalCallback | None = None,
+    screen_guide_callback: Callable[[dict], object] | None = None,
+    screen_guide_apps: Any = (),
 ) -> HarnessResult:
     """Run one prompt through the Claude Agent SDK."""
     workdir = normalized_cwd(cwd)
@@ -278,5 +325,7 @@ def run_claude(
             cwd=workdir,
             on_event=on_event,
             approval_callback=approval_callback,
+            screen_guide_callback=screen_guide_callback,
+            screen_guide_apps=screen_guide_apps,
         ))
     raise ClaudeHarnessError("Claude harness cannot start inside an existing asyncio event loop")
