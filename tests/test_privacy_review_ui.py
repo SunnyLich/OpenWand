@@ -109,6 +109,28 @@ def test_prompt_injection_review_sheet_offers_continue_or_cancel(monkeypatch):
     app.processEvents()
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows fades closing windows over a screen guide's app")
+@pytest.mark.parametrize("review_kind", ["privacy", "prompt_injection"])
+def test_a_review_leaves_the_screen_without_a_fade(monkeypatch, review_kind):
+    """A screen guide may capture the app right after the review closes over it."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication, QDialog
+
+    from core.platform import windows_screen_guide
+    from runtime.workers.ui_host import QtProtocolHost
+
+    app = QApplication.instance() or QApplication(sys.argv)
+    calls: list[object] = []
+    monkeypatch.setattr(windows_screen_guide, "skip_fade_out", calls.append)
+    monkeypatch.setattr(QDialog, "exec", lambda dialog: calls.append(("opened", int(dialog.winId()))))
+
+    QtProtocolHost._privacy_review_request(object(), approval_id="fade", review_kind=review_kind)
+
+    [without_fade, (_opened, hwnd)] = calls
+    assert without_fade == hwnd
+    app.processEvents()
+
+
 @pytest.mark.skipif(
     pytest.importorskip("PySide6", reason="PySide6 not installed") is None,
     reason="PySide6 not installed",

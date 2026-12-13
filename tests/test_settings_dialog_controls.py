@@ -1420,7 +1420,18 @@ def test_app_tab_exposes_assistant_language_setting():
             "prompt-injection-warning",
             "protected-content",
             "advanced-model",
+            *(["screen-guide-permission"] if sys.platform == "win32" else []),
         }
+        if sys.platform == "win32":
+            # The Windows screen guide's permission prompt; on by default.
+            assert "Ask before a screen guide sees an app window" in checkboxes
+            guide_help = privacy_help["screen-guide-permission"]
+            assert guide_help.text() == "Screen guide permission  ⓘ"
+            assert guide_help.accessibleName() == "Screen guide permission"
+            assert "Always allow" in guide_help.toolTip()
+            assert "never the picture" in guide_help.toolTip()
+        else:
+            assert "SCREEN_GUIDE_WARNING" not in dialog._fields
         assert privacy_help["mode"].accessibleName() == "Protection level"
         assert "Screenshots and images are not inspected" in privacy_help["mode"].toolTip()
         assert "send the original text" in privacy_help["review"].toolTip()
@@ -7284,6 +7295,35 @@ def test_settings_opens_with_only_the_first_page_built():
         assert dialog._values_loaded
         assert dialog.select_page("LLM") is True
         assert dialog._tab_base_names[dialog._tabs.currentIndex()] == "LLM"
+    finally:
+        dialog.deleteLater()
+        app.processEvents()
+
+
+@pytest.mark.skipif(pytest.importorskip("PySide6", reason="PySide6 not installed") is None, reason="PySide6 not installed")
+@pytest.mark.parametrize("platform", ["win32", "darwin", "linux"])
+def test_settings_opens_unchanged_with_only_the_first_page_built_on_every_platform(monkeypatch, platform):
+    """A General field that exists on one platform only must not build the later pages elsewhere.
+
+    Looking up a missing field builds every page, and their unchanged baseline is
+    then taken before General has finished loading: Settings opens as changed.
+    """
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    from ui.settings_panel.dialog import SettingsDialog
+
+    app = QApplication.instance() or QApplication(sys.argv)
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "platform", platform)
+        dialog = SettingsDialog()
+    try:
+        assert dialog._pending_page_builds, "later pages should still be pending"
+        assert dict.__contains__(dialog._fields, "SCREEN_GUIDE_WARNING") is (platform == "win32")
+
+        dialog._build_deferred_pages()
+        dialog._refresh_dirty_state()
+        assert dialog._dirty_keys == set()
     finally:
         dialog.deleteLater()
         app.processEvents()

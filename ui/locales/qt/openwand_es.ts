@@ -6810,5 +6810,36 @@ OpenWand se cerrará para completar el restablecimiento. Ábrelo de nuevo para e
     <message><source>OpenWand will now close. The uninstaller will remove only the listed OpenWand-owned files after all OpenWand processes exit. If cleanup cannot finish, details will be saved here:
 {path}</source><translation>OpenWand se cerrará. El desinstalador eliminará únicamente los archivos de OpenWand indicados cuando terminen todos sus procesos. Si la limpieza no puede completarse, los detalles se guardarán aquí:
 {path}</translation></message>
+    <message><source>OpenWand screen guide</source><translation>Guía en pantalla de OpenWand</translation></message>
+    <message><source>Cancel screen guide</source><translation>Cancelar la guía en pantalla</translation></message>
+    <message><source>Looking for the next step…</source><translation>Buscando el siguiente paso…</translation></message>
+    <message><source>OpenWand couldn’t read this window.</source><translation>OpenWand no pudo leer esta ventana.</translation></message>
+    <message><source>Windows couldn’t read text in this window.</source><translation>Windows no pudo leer el texto de esta ventana.</translation></message>
+    <message><source>Privacy blocked sending this screen text.</source><translation>La privacidad impidió enviar el texto de esta pantalla.</translation></message>
+    <message><source>Couldn’t find the next step.</source><translation>No se encontró el siguiente paso.</translation></message>
+    <message><source>Couldn't find the next step. Another window may be covering it.</source><translation>No se encontró el siguiente paso. Puede que otra ventana lo esté tapando.</translation></message>
+    <message><source>{app} doesn't allow OpenWand to read its window.</source><translation>{app} no permite que OpenWand lea su ventana.</translation></message>
+    <message><source>This app doesn't allow OpenWand to read its window.</source><translation>Esta aplicación no permite que OpenWand lea su ventana.</translation></message>
+    <message><source>The next control is covered.</source><translation>El siguiente control está tapado.</translation></message>
+    <message><source>Click {label}</source><translation>Haz clic en {label}</translation></message>
+    <message><source>Previous</source><translation>Anterior</translation></message>
+    <message><source>Next</source><translation>Siguiente</translation></message>
+    <message><source>Screen guide permission</source><translation>Permiso de la guía en pantalla</translation></message>
+    <message><source>OpenWand wants to guide you in {app}</source><translation>OpenWand quiere guiarte en {app}</translation></message>
+    <message><source>OpenWand wants to guide you in this app</source><translation>OpenWand quiere guiarte en esta aplicación</translation></message>
+    <message><source>See your {app} window while the guide is open</source><translation>Ver tu ventana de {app} mientras la guía esté abierta</translation></message>
+    <message><source>See this app's window while the guide is open</source><translation>Ver la ventana de esta aplicación mientras la guía esté abierta</translation></message>
+    <message><source>OpenWand reads the window's text on this computer to find each button, and you do every click. If it can't find a button, it may send that text (never the picture) to your AI model.</source><translation>OpenWand lee el texto de la ventana en este equipo para encontrar cada botón, y tú haces cada clic. Si no encuentra un botón, puede enviar ese texto (nunca la imagen) a tu modelo de IA.</translation></message>
+    <message><source>Don't allow</source><translation>No permitir</translation></message>
+    <message><source>Allow this time</source><translation>Permitir esta vez</translation></message>
+    <message><source>Always allow</source><translation>Permitir siempre</translation></message>
+    <message><source>Ask before a screen guide sees an app window</source><translation>Preguntar antes de que una guía en pantalla vea la ventana de una aplicación</translation></message>
+    <message><source>Before a screen guide starts, ask to see that app's window. OpenWand reads the window's text on this computer and may send that text, never the picture, to your AI model. Choosing Always allow in that prompt turns this off.</source><translation>Antes de que empiece una guía en pantalla, pide permiso para ver la ventana de esa aplicación. OpenWand lee el texto de la ventana en este equipo y puede enviar ese texto, nunca la imagen, a tu modelo de IA. Elegir Permitir siempre en ese aviso desactiva esta opción.</translation></message>
+    <message><source>Paused. Go back to {app} to continue.</source><translation>En pausa. Vuelve a {app} para continuar.</translation></message>
+    <message><source>Click the {app} window or its taskbar button to start.</source><translation>Haz clic en la ventana de {app} o en su botón de la barra de tareas para empezar.</translation></message>
+    <message><source>Click this app's window or its taskbar button to start.</source><translation>Haz clic en la ventana de esta aplicación o en su botón de la barra de tareas para empezar.</translation></message>
+    <message><source>the app</source><translation>la aplicación</translation></message>
+    <message><source>Previous image</source><translation>Imagen anterior</translation></message>
+    <message><source>Next image</source><translation>Imagen siguiente</translation></message>
   </context>
 </TS>

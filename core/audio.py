@@ -88,7 +88,10 @@ def _load_sounddevice_if_allowed():
     try:
         import sounddevice as _sd
         sd = _sd
-    except (ImportError, OSError) as exc:
+    except Exception as exc:
+        # Importing sounddevice also starts PortAudio, whose own PortAudioError is neither
+        # an ImportError nor an OSError: a Linux PortAudio built for PulseAudio raises it
+        # on a machine with no sound server.
         _SD_IMPORT_ERROR = exc
     finally:
         _sd_loaded = True

@@ -6810,5 +6810,36 @@ OpenWand 将关闭以完成重置。之后重新打开即可从全新状态开�
     <message><source>OpenWand will now close. The uninstaller will remove only the listed OpenWand-owned files after all OpenWand processes exit. If cleanup cannot finish, details will be saved here:
 {path}</source><translation>OpenWand 现在将关闭。所有 OpenWand 进程退出后，卸载程序只会删除列出的 OpenWand 专用文件。如无法完成清理，详细信息将保存在此处：
 {path}</translation></message>
+    <message><source>OpenWand screen guide</source><translation>OpenWand 屏幕引导</translation></message>
+    <message><source>Cancel screen guide</source><translation>取消屏幕引导</translation></message>
+    <message><source>Looking for the next step…</source><translation>正在查找下一步…</translation></message>
+    <message><source>OpenWand couldn’t read this window.</source><translation>OpenWand 无法读取此窗口。</translation></message>
+    <message><source>Windows couldn’t read text in this window.</source><translation>Windows 无法读取此窗口中的文字。</translation></message>
+    <message><source>Privacy blocked sending this screen text.</source><translation>隐私设置阻止了发送此屏幕文字。</translation></message>
+    <message><source>Couldn’t find the next step.</source><translation>找不到下一步。</translation></message>
+    <message><source>Couldn't find the next step. Another window may be covering it.</source><translation>找不到下一步。可能有其他窗口遮挡了它。</translation></message>
+    <message><source>{app} doesn't allow OpenWand to read its window.</source><translation>{app} 不允许 OpenWand 读取它的窗口。</translation></message>
+    <message><source>This app doesn't allow OpenWand to read its window.</source><translation>此应用不允许 OpenWand 读取它的窗口。</translation></message>
+    <message><source>The next control is covered.</source><translation>下一个控件被遮挡。</translation></message>
+    <message><source>Click {label}</source><translation>点击 {label}</translation></message>
+    <message><source>Previous</source><translation>上一步</translation></message>
+    <message><source>Next</source><translation>下一步</translation></message>
+    <message><source>Screen guide permission</source><translation>屏幕引导权限</translation></message>
+    <message><source>OpenWand wants to guide you in {app}</source><translation>OpenWand 想在 {app} 中引导你</translation></message>
+    <message><source>OpenWand wants to guide you in this app</source><translation>OpenWand 想在此应用中引导你</translation></message>
+    <message><source>See your {app} window while the guide is open</source><translation>在引导打开期间查看你的 {app} 窗口</translation></message>
+    <message><source>See this app's window while the guide is open</source><translation>在引导打开期间查看此应用的窗口</translation></message>
+    <message><source>OpenWand reads the window's text on this computer to find each button, and you do every click. If it can't find a button, it may send that text (never the picture) to your AI model.</source><translation>OpenWand 在这台电脑上读取窗口中的文字来找到每个按钮，每次点击都由你完成。如果找不到某个按钮，它可能会把这些文字（绝不包括画面）发送给你的 AI 模型。</translation></message>
+    <message><source>Don't allow</source><translation>不允许</translation></message>
+    <message><source>Allow this time</source><translation>本次允许</translation></message>
+    <message><source>Always allow</source><translation>始终允许</translation></message>
+    <message><source>Ask before a screen guide sees an app window</source><translation>在屏幕引导查看应用窗口前询问</translation></message>
+    <message><source>Before a screen guide starts, ask to see that app's window. OpenWand reads the window's text on this computer and may send that text, never the picture, to your AI model. Choosing Always allow in that prompt turns this off.</source><translation>屏幕引导开始前，先请求查看该应用窗口的权限。OpenWand 在这台电脑上读取窗口中的文字，并可能把这些文字（绝不包括画面）发送给你的 AI 模型。在该提示中选择“始终允许”会关闭此选项。</translation></message>
+    <message><source>Paused. Go back to {app} to continue.</source><translation>已暂停。返回 {app} 以继续。</translation></message>
+    <message><source>Click the {app} window or its taskbar button to start.</source><translation>点击 {app} 窗口或它在任务栏上的按钮即可开始。</translation></message>
+    <message><source>Click this app's window or its taskbar button to start.</source><translation>点击此应用的窗口或它在任务栏上的按钮即可开始。</translation></message>
+    <message><source>the app</source><translation>该应用</translation></message>
+    <message><source>Previous image</source><translation>上一张图片</translation></message>
+    <message><source>Next image</source><translation>下一张图片</translation></message>
   </context>
 </TS>

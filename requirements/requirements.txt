@@ -3,8 +3,8 @@
 pynput>=1.7.7             # global hotkeys (no admin rights required on Windows)
 keyboard>=0.13.5          # lightweight key-state checks during intent selection
 pyperclip>=1.11.0         # clipboard access
-mss>=10.2.0               # fast screen capture
-Pillow>=12.2.0            # image handling
+mss>=10.2.0               # fast screen capture; the screen guide captures the guided app's window with it
+Pillow>=12.2.0            # image handling; the screen guide shrinks very large window captures before reading them
 
 # --- LLM ---
 openai>=2.37.0            # works with OpenAI and Groq (OpenAI-compatible)
@@ -23,8 +23,14 @@ numpy>=1.26.0             # audio buffer handling
 faster-whisper>=1.0.0     # local STT (Whisper model, CPU int8)
 
 # --- UI ---
-PySide6>=6.11.0           # overlay window + system tray
+PySide6>=6.11.0           # overlay window + system tray; also the screen guide's spotlight, step dock and permission prompt
 ziamath==0.13             # pure-Python LaTeX-to-SVG equation rendering
+
+# --- Screen guide text reader (Windows only) ---
+# No package: the screen guide calls the OCR engine built into Windows
+# (Windows.Media.Ocr) through ctypes and Windows' own combase.dll
+# (core/platform/windows_ocr.py). The pywinrt packages used before were dropped
+# because Smart App Control blocks their unsigned native module in a source checkout.
 
 # --- Memory ---
 

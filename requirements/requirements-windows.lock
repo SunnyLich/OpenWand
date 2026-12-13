@@ -26,6 +26,7 @@ cartesia==3.2.0
     # via -r requirements/requirements.txt
 certifi==2026.6.17
     # via
+    #   -r requirements/requirements.txt
     #   httpcore
     #   httpx
     #   requests

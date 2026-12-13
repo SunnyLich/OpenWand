@@ -6814,5 +6814,36 @@ OpenWand 將關閉以完成重設。之後重新開啟即可從全新狀態開�
     <message><source>OpenWand will now close. The uninstaller will remove only the listed OpenWand-owned files after all OpenWand processes exit. If cleanup cannot finish, details will be saved here:
 {path}</source><translation>OpenWand 現在將關閉。所有 OpenWand 處理程序結束後，解除安裝程式只會移除列出的 OpenWand 專用檔案。如無法完成清理，詳細資訊將儲存在此處：
 {path}</translation></message>
+    <message><source>OpenWand screen guide</source><translation>OpenWand 螢幕引導</translation></message>
+    <message><source>Cancel screen guide</source><translation>取消螢幕引導</translation></message>
+    <message><source>Looking for the next step…</source><translation>正在尋找下一步…</translation></message>
+    <message><source>OpenWand couldn’t read this window.</source><translation>OpenWand 無法讀取此視窗。</translation></message>
+    <message><source>Windows couldn’t read text in this window.</source><translation>Windows 無法讀取此視窗中的文字。</translation></message>
+    <message><source>Privacy blocked sending this screen text.</source><translation>隱私設定阻止了傳送此螢幕文字。</translation></message>
+    <message><source>Couldn’t find the next step.</source><translation>找不到下一步。</translation></message>
+    <message><source>Couldn't find the next step. Another window may be covering it.</source><translation>找不到下一步。可能有其他視窗遮住了它。</translation></message>
+    <message><source>{app} doesn't allow OpenWand to read its window.</source><translation>{app} 不允許 OpenWand 讀取它的視窗。</translation></message>
+    <message><source>This app doesn't allow OpenWand to read its window.</source><translation>此應用程式不允許 OpenWand 讀取它的視窗。</translation></message>
+    <message><source>The next control is covered.</source><translation>下一個控制項被遮住了。</translation></message>
+    <message><source>Click {label}</source><translation>點選 {label}</translation></message>
+    <message><source>Previous</source><translation>上一步</translation></message>
+    <message><source>Next</source><translation>下一步</translation></message>
+    <message><source>Screen guide permission</source><translation>螢幕引導權限</translation></message>
+    <message><source>OpenWand wants to guide you in {app}</source><translation>OpenWand 想在 {app} 中引導你</translation></message>
+    <message><source>OpenWand wants to guide you in this app</source><translation>OpenWand 想在此應用程式中引導你</translation></message>
+    <message><source>See your {app} window while the guide is open</source><translation>在引導開啟期間檢視你的 {app} 視窗</translation></message>
+    <message><source>See this app's window while the guide is open</source><translation>在引導開啟期間檢視此應用程式的視窗</translation></message>
+    <message><source>OpenWand reads the window's text on this computer to find each button, and you do every click. If it can't find a button, it may send that text (never the picture) to your AI model.</source><translation>OpenWand 在這台電腦上讀取視窗中的文字來找到每個按鈕，每次點擊都由你完成。如果找不到某個按鈕，它可能會把這些文字（絕不包括畫面）傳送給你的 AI 模型。</translation></message>
+    <message><source>Don't allow</source><translation>不允許</translation></message>
+    <message><source>Allow this time</source><translation>本次允許</translation></message>
+    <message><source>Always allow</source><translation>一律允許</translation></message>
+    <message><source>Ask before a screen guide sees an app window</source><translation>在螢幕引導檢視應用程式視窗前詢問</translation></message>
+    <message><source>Before a screen guide starts, ask to see that app's window. OpenWand reads the window's text on this computer and may send that text, never the picture, to your AI model. Choosing Always allow in that prompt turns this off.</source><translation>螢幕引導開始前，先請求檢視該應用程式視窗的權限。OpenWand 在這台電腦上讀取視窗中的文字，並可能把這些文字（絕不包括畫面）傳送給你的 AI 模型。在該提示中選擇「一律允許」會關閉此選項。</translation></message>
+    <message><source>Paused. Go back to {app} to continue.</source><translation>已暫停。返回 {app} 以繼續。</translation></message>
+    <message><source>Click the {app} window or its taskbar button to start.</source><translation>點選 {app} 視窗或它在工作列上的按鈕即可開始。</translation></message>
+    <message><source>Click this app's window or its taskbar button to start.</source><translation>點選此應用程式的視窗或它在工作列上的按鈕即可開始。</translation></message>
+    <message><source>the app</source><translation>該應用程式</translation></message>
+    <message><source>Previous image</source><translation>上一張圖片</translation></message>
+    <message><source>Next image</source><translation>下一張圖片</translation></message>
   </context>
 </TS>

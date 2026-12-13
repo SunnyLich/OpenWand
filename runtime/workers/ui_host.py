@@ -160,6 +160,19 @@ def _privacy_category_label(category: str) -> str:
     return t(label)
 
 
+def _exec_review_dialog(dialog: Any) -> None:
+    """Run a privacy review that leaves the screen at once when it closes.
+
+    A screen guide may read the app's window right after the review, and Windows
+    would still be fading the review out over it.
+    """
+    if sys.platform == "win32":
+        from core.platform.windows_screen_guide import skip_fade_out
+
+        skip_fade_out(int(dialog.winId()))
+    dialog.exec()
+
+
 def _privacy_source_label(source: str) -> str:
     """Translate privacy report source keys while preserving file/user labels."""
     text = str(source or "Context").strip()
@@ -2142,6 +2155,7 @@ class QtProtocolHost:
         self._intent = None
         self._snip = None
         self._bubble = None
+        self._screen_guide = None
         self._rewrite_annotations: dict[str, Any] = {}
         self._rewrite_anchor_stats: dict[str, dict[str, Any]] = {}
         self._chat = None
@@ -2258,6 +2272,9 @@ class QtProtocolHost:
             self._watchdog.stop()
         except Exception:
             pass
+        guide = getattr(self, "_screen_guide", None)
+        if guide is not None:
+            guide.close()
         self._teardown_windows()
 
     def _teardown_windows(self) -> None:
@@ -2394,6 +2411,8 @@ class QtProtocolHost:
             }
         if method == "boundary.status":
             return boundary_status("ui")
+        if method.startswith("ui.screen_guide.") and sys.platform == "win32":
+            return self._screen_guide_request(method.removeprefix("ui.screen_guide."), params)
         if method == "ui.debug.block_event_loop" and os.environ.get("OPENWAND_UI_DEBUG_METHODS"):
             seconds = max(0.0, min(10.0, float(params.get("seconds") or 0.0)))
             time.sleep(seconds)
@@ -3895,18 +3914,19 @@ class QtProtocolHost:
         }
 
     def _reply_image(self, attachments: list | None = None) -> dict[str, Any]:
-        """Render the first safe generated-image attachment in the speech bubble."""
+        """Render all safe generated-image attachments in the speech bubble."""
         if bool(getattr(self, "_suppress_prompt_bubble", False)):
             return {"shown": False, "suppressed": True}
         from core.conversation_store import store as conversation_store
 
-        encoded = ""
+        images = []
         for raw in attachments or []:
             if not isinstance(raw, dict):
                 continue
             kind = str(raw.get("kind") or "image").strip().lower()
             if kind != "image":
                 continue
+            encoded = ""
             data_url = str(raw.get("data_url") or "").strip()
             if data_url:
                 encoded = data_url
@@ -3923,8 +3943,8 @@ class QtProtocolHost:
                 )
                 encoded = conversation_store.attachment_image_base64(ref)
             if encoded:
-                break
-        shown = bool(encoded and self._ensure_bubble().show_image(encoded))
+                images.append(encoded)
+        shown = bool(images and self._ensure_bubble().show_images(images))
         return {"shown": shown}
 
     def _live_voice_session(self, active: bool = False) -> dict[str, Any]:
@@ -4575,7 +4595,8 @@ class QtProtocolHost:
     def _render_reply_response(self, response: ResponseState) -> None:
         if response is not getattr(self, "_reply_response", None):
             return
-        if bool(getattr(self, "_suppress_prompt_bubble", False)):
+        guide = getattr(self, "_screen_guide", None)
+        if bool(getattr(self, "_suppress_prompt_bubble", False)) or (guide is not None and guide.target is not None):
             return
         self._ensure_bubble().sync_response(response)
         signature = repr(response.attachments)
@@ -6642,6 +6663,82 @@ class QtProtocolHost:
         QTimer.singleShot(0, _open)
         return {"queued": True, "count": count}
 
+    def _screen_guide_request(self, action: str, params: dict[str, Any]) -> dict[str, Any]:
+        from ui.screen_guide import ScreenGuide
+
+        if self._screen_guide is None and action == "start":
+            self._screen_guide = ScreenGuide(self.emit)
+        guide = self._screen_guide
+        if guide is None:
+            return {"status": "unavailable"} if action == "start" else {}
+        if action == "start":
+            return self._start_screen_guide(guide, params)
+        if action == "stop":
+            guide.stop()
+            return {}
+        if action == "track":
+            return {"current": guide.track_request(str(params.get("token") or ""), params.get("request_id"))}
+        if action == "result":
+            guide.result(str(params.get("token") or ""), params.get("result") or {})
+            return {}
+        if action == "review":
+            token = str(params.get("token") or "")
+            if not guide.begin_review(token):
+                return {"decision": "cancel"}
+            result: Any = None
+            try:
+                result = self._privacy_review_request(**{key: value for key, value in params.items() if key != "token"})
+            finally:
+                # "Cancel send" ends the guide, whichever window is in front once the review closes.
+                resumed = guide.end_review(cancelled=isinstance(result, dict) and not result.get("approved"))
+            return result if resumed else {"decision": "cancel"}
+        return {}
+
+    def _start_screen_guide(self, guide: Any, params: dict[str, Any]) -> dict[str, Any]:
+        """Warn first when the setting is on, then start the guide; report what happened."""
+        from core.screen_guide import read_plan
+        from ui.screen_guide import CANCEL, NEVER, ask_to_start
+
+        steps = read_plan(params.get("steps"))
+        target = guide.target_for(int(params.get("hwnd") or 0)) if steps else None
+        if target is None:
+            return {"status": "unavailable"}
+        guide.prepare()
+        never_again = False
+        if params.get("warn", True):
+            choice = ask_to_start(target.name, target.box())
+            if choice == CANCEL:
+                guide.release_later()
+                return {"status": "cancelled"}
+            never_again = choice == NEVER
+        started = guide.start(target, steps, self._hide_prompt_for_screen_guide)
+        if not started:
+            guide.release_later()
+        return {"status": "started" if started else "unavailable", "never_again": never_again}
+
+    def _hide_prompt_for_screen_guide(self) -> Any:
+        """Hide Chat and the reply bubble; return how to show them again."""
+        chat = self._chat if self._chat is not None and self._chat.isVisible() else None
+        bubble = self._bubble if self._bubble is not None and self._bubble.isVisible() else None
+        if chat is not None:
+            chat.hide()
+        if bubble is not None:
+            bubble.hide()
+
+        def restore() -> None:
+            if chat is not None and self._chat is chat:
+                chat.show()
+                chat.raise_()
+            if bubble is not None and self._bubble is bubble:
+                response = getattr(self, "_reply_response", None)
+                if response is not None:
+                    # Replies that arrived during the guide were not drawn.
+                    self._render_reply_response(response)
+                else:
+                    bubble.show()
+
+        return restore
+
     def _privacy_review_request(
         self,
         approval_id: str = "",
@@ -6723,7 +6820,7 @@ class QtProtocolHost:
             cancel_button.clicked.connect(lambda: _choose_injection("cancel"))
             layout.addWidget(buttons)
             dialog.resize(760, 620)
-            dialog.exec()
+            _exec_review_dialog(dialog)
             return {
                 "approval_id": approval_id,
                 "approved": decision == "full",
@@ -6792,7 +6889,7 @@ class QtProtocolHost:
         cancel_button.clicked.connect(lambda: _choose("cancel"))
         layout.addWidget(buttons)
         dialog.resize(760, 620)
-        dialog.exec()
+        _exec_review_dialog(dialog)
         return {
             "approval_id": approval_id,
             "approved": decision in {"redacted", "full"},

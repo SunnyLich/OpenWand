@@ -8887,6 +8887,19 @@ class SettingsDialog(QDialog):
         self._fields["PROMPT_INJECTION_PROTECTION"].toggled.connect(
             self._fields["PROMPT_INJECTION_WARN"].setEnabled
         )
+        if sys.platform == "win32":
+            self._fields["SCREEN_GUIDE_WARNING"] = QCheckBox(
+                t("Ask before a screen guide sees an app window")
+            )
+            screen_guide_help = _tooltip_label(
+                "Screen guide permission",
+                "Before a screen guide starts, ask to see that app's window. OpenWand reads the "
+                "window's text on this computer and may send that text, never the picture, to your "
+                "AI model. Choosing Always allow in that prompt turns this off.",
+            )
+            screen_guide_help.setProperty("privacyHelpKey", "screen-guide-permission")
+            self._fields["SCREEN_GUIDE_WARNING"].setToolTip(screen_guide_help.toolTip())
+            privacy_form.addRow(screen_guide_help, self._fields["SCREEN_GUIDE_WARNING"])
         privacy_cv.addLayout(privacy_form)
 
         category_header = QLabel(t("Built-in categories to hide"))
@@ -10468,6 +10481,15 @@ class SettingsDialog(QDialog):
             ).lower() == "true"
         )
         self._fields["PROMPT_INJECTION_WARN"].setEnabled(injection_protection)
+        # This field exists on Windows only. Asking for it elsewhere would build every
+        # later page now, in the middle of loading this one.
+        if sys.platform == "win32":
+            self._fields["SCREEN_GUIDE_WARNING"].setChecked(
+                self._env.get(
+                    "SCREEN_GUIDE_WARNING",
+                    str(getattr(cfg, "SCREEN_GUIDE_WARNING", True)),
+                ).lower() == "true"
+            )
         for key in (
             "PRIVACY_HIDE_SECRETS",
             "PRIVACY_HIDE_CONTACT_DETAILS",
@@ -12265,6 +12287,7 @@ class SettingsDialog(QDialog):
                 "PRIVACY_HIDE_SECRETS", "PRIVACY_HIDE_CONTACT_DETAILS",
                 "PRIVACY_HIDE_FINANCIAL_DETAILS", "PRIVACY_HIDE_GOVERNMENT_IDS",
                 "PRIVACY_HIDE_URLS", "PROMPT_INJECTION_PROTECTION", "PROMPT_INJECTION_WARN",
+                "SCREEN_GUIDE_WARNING",
                 "ICON_AUTO_HIDE", "DOLL_AUTO_HIDE", "START_ON_LOGIN",
                 "CHAT_OPEN_ON_PROMPT", "CHAT_OPEN_ON_PROMPT_HIDE_BUBBLE",
                 "CONTEXT_DEFAULTS_FIRST_PROMPT_ONLY",
@@ -12744,6 +12767,9 @@ class SettingsDialog(QDialog):
         }
         vals.update(self._snip_context_values())
         vals.update(theme_vals)
+        screen_guide_warning = self._fields.get("SCREEN_GUIDE_WARNING")
+        if isinstance(screen_guide_warning, QCheckBox):
+            vals["SCREEN_GUIDE_WARNING"] = str(screen_guide_warning.isChecked())
         custom_connections = [
             {
                 "id": str(row.get("connection_id") or "legacy"),

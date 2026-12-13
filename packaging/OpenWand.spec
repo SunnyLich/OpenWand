@@ -7,6 +7,10 @@ import sys
 import PySide6
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
+# The screen guide's Windows OCR needs nothing here: it calls Windows' own
+# combase.dll through ctypes (core/platform/windows_ocr.py), with no package
+# or native module of its own to bundle.
+
 # LiteParse ships a loose pdfium.dll that its native extension loads at
 # runtime; PyInstaller's dependency scanner does not pick it up, so collect
 # the package's data/binaries explicitly or the frozen app panics on parse.
