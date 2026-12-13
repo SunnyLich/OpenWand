@@ -6841,5 +6841,16 @@ OpenWand se fermera pour terminer la réinitialisation. Rouvrez-le ensuite pour 
     <message><source>the app</source><translation>l'application</translation></message>
     <message><source>Previous image</source><translation>Image précédente</translation></message>
     <message><source>Next image</source><translation>Image suivante</translation></message>
+    <message><source>Read reply aloud</source><translation>Lire la réponse à voix haute</translation></message>
+    <message><source>Use the configured TTS voice to read the reply to your next prompt.</source><translation>Utilise la voix TTS configurée pour lire à voix haute la réponse à votre prochaine demande.</translation></message>
+    <message><source>Read aloud</source><translation>Lire à voix haute</translation></message>
+    <message><source>Enter a language code</source><translation>Saisissez un code de langue</translation></message>
+    <message><source>Custom language code</source><translation>Code de langue personnalisé</translation></message>
+    <message><source>Language</source><translation>Langue</translation></message>
+    <message><source>Choose the language for Kokoro speech. Select Custom / enter manually to enter another language code. Use a voice that matches the selected language.</source><translation>Choisissez la langue de la voix Kokoro. Sélectionnez Personnalisé / saisir manuellement pour saisir un autre code de langue. Utilisez une voix qui correspond à la langue choisie.</translation></message>
+    <message><source>Built-in Kokoro voice name, such as af_heart (English), zf_xiaobei or zm_yunxi (Mandarin).</source><translation>Nom de voix intégrée Kokoro, par exemple af_heart (anglais), zf_xiaobei ou zm_yunxi (mandarin).</translation></message>
+    <message><source>English (American)</source><translation>Anglais (américain)</translation></message>
+    <message><source>English (British)</source><translation>Anglais (britannique)</translation></message>
+    <message><source>Portuguese (Brazilian)</source><translation>Portugais (brésilien)</translation></message>
   </context>
 </TS>

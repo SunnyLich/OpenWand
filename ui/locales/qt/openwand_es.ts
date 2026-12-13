@@ -6841,5 +6841,16 @@ OpenWand se cerrará para completar el restablecimiento. Ábrelo de nuevo para e
     <message><source>the app</source><translation>la aplicación</translation></message>
     <message><source>Previous image</source><translation>Imagen anterior</translation></message>
     <message><source>Next image</source><translation>Imagen siguiente</translation></message>
+    <message><source>Read reply aloud</source><translation>Leer la respuesta en voz alta</translation></message>
+    <message><source>Use the configured TTS voice to read the reply to your next prompt.</source><translation>Usa la voz de TTS configurada para leer en voz alta la respuesta a tu próxima petición.</translation></message>
+    <message><source>Read aloud</source><translation>Leer en voz alta</translation></message>
+    <message><source>Enter a language code</source><translation>Escribe un código de idioma</translation></message>
+    <message><source>Custom language code</source><translation>Código de idioma personalizado</translation></message>
+    <message><source>Language</source><translation>Idioma</translation></message>
+    <message><source>Choose the language for Kokoro speech. Select Custom / enter manually to enter another language code. Use a voice that matches the selected language.</source><translation>Elige el idioma de la voz de Kokoro. Selecciona Personalizado / introducir manualmente para escribir otro código de idioma. Usa una voz que coincida con el idioma elegido.</translation></message>
+    <message><source>Built-in Kokoro voice name, such as af_heart (English), zf_xiaobei or zm_yunxi (Mandarin).</source><translation>Nombre de voz integrada de Kokoro, como af_heart (inglés), zf_xiaobei o zm_yunxi (mandarín).</translation></message>
+    <message><source>English (American)</source><translation>Inglés (estadounidense)</translation></message>
+    <message><source>English (British)</source><translation>Inglés (británico)</translation></message>
+    <message><source>Portuguese (Brazilian)</source><translation>Portugués (brasileño)</translation></message>
   </context>
 </TS>

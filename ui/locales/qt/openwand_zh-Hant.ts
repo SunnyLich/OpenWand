@@ -6845,5 +6845,16 @@ OpenWand 將關閉以完成重設。之後重新開啟即可從全新狀態開�
     <message><source>the app</source><translation>該應用程式</translation></message>
     <message><source>Previous image</source><translation>上一張圖片</translation></message>
     <message><source>Next image</source><translation>下一張圖片</translation></message>
+    <message><source>Read reply aloud</source><translation>朗讀回覆</translation></message>
+    <message><source>Use the configured TTS voice to read the reply to your next prompt.</source><translation>使用已設定的 TTS 語音朗讀你下一個提示的回覆。</translation></message>
+    <message><source>Read aloud</source><translation>朗讀</translation></message>
+    <message><source>Enter a language code</source><translation>輸入語言代碼</translation></message>
+    <message><source>Custom language code</source><translation>自訂語言代碼</translation></message>
+    <message><source>Language</source><translation>語言</translation></message>
+    <message><source>Choose the language for Kokoro speech. Select Custom / enter manually to enter another language code. Use a voice that matches the selected language.</source><translation>選擇 Kokoro 語音的語言。選擇「自訂 / 手動輸入」可輸入其他語言代碼。請使用與所選語言相符的語音。</translation></message>
+    <message><source>Built-in Kokoro voice name, such as af_heart (English), zf_xiaobei or zm_yunxi (Mandarin).</source><translation>Kokoro 內建語音名稱，例如 af_heart（英語）、zf_xiaobei 或 zm_yunxi（普通話）。</translation></message>
+    <message><source>English (American)</source><translation>英語（美式）</translation></message>
+    <message><source>English (British)</source><translation>英語（英式）</translation></message>
+    <message><source>Portuguese (Brazilian)</source><translation>葡萄牙語（巴西）</translation></message>
   </context>
 </TS>
