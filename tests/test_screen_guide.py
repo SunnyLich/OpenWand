@@ -145,6 +145,22 @@ def test_look_ahead_ignores_a_next_label_that_was_already_visible():
     }
 
 
+def test_look_ahead_does_not_skip_a_step_that_has_only_just_appeared():
+    """A dialog opened with both the choice and its Finish button: the choice comes first."""
+    chart = [
+        {"instruction": "Choose Chart", "labels": ["Chart"]},
+        {"instruction": "Pick a bar chart", "labels": ["Bar"]},
+        {"instruction": "Click Finish", "labels": ["Finish"]},
+    ]
+    menu = ["Image", "Chart", "Shape"]
+    wizard = ["Chart Wizard", "Column", "Bar", "Pie", "Finish", "Cancel"]
+    assert local_target(chart, wizard, 1, dialog=True, previous=menu) == {"row": 2, "step": 1, "advance": True}
+    # A step that can't be read is still passed when the next one appears.
+    assert local_target(chart, ["Chart Wizard", "Finish"], 1, dialog=True, previous=menu) == {
+        "row": 1, "step": 2, "advance": True,
+    }
+
+
 def test_look_ahead_needs_a_unique_label_and_a_next_step():
     before = ["File"]
     assert local_target(PLAN, ["File", "Export", "Export"], 0, dialog=False, previous=before) == {
@@ -1108,6 +1124,37 @@ def test_the_ais_steps_are_shown_where_the_control_is_after_reading_the_window_a
     _read(guide, ("Hilfe", (70, 30, 110, 46)))
     _read(guide, ("Hilfe", (70, 30, 110, 46)))
     assert guide.box is None and guide.status.text() == "Click Datei\nAsking AI in 5 s"
+
+
+@windows_qt
+def test_a_dialog_is_read_after_windows_has_finished_opening_it(guide, monkeypatch):
+    """Windows fades and grows a new dialog into place: words read meanwhile are missing or in the wrong spot."""
+    import ui.screen_guide as module
+
+    target = _FakeTarget(active=True)
+    read = []
+    now = [100.0]
+    monkeypatch.setattr(module.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(guide, "_dock_over", lambda _surface: False)
+    monkeypatch.setattr(guide, "_read_pixels", lambda _target, surface: read.append(surface.hwnd))
+    assert guide.start(target, PLAN)
+    guide.capture_timer.stop()
+    main = target.surface()
+    guide._capture()
+    assert read == [main.hwnd]  # the app's own window is already there
+
+    dialog = module.Surface(main.hwnd + 1, main.box, True)
+    target.surface = lambda: dialog
+    guide._capture()
+    assert read == [main.hwnd] and guide.capture_timer.isActive()
+    assert 0 < guide.capture_timer.interval() <= module._OPENING_MS
+    now[0] += module._OPENING_MS / 1000
+    guide.capture_timer.stop()
+    guide._capture()
+    assert read == [main.hwnd, dialog.hwnd]
+    # It is read at once from then on.
+    guide._capture()
+    assert read == [main.hwnd, dialog.hwnd, dialog.hwnd]
 
 
 @windows_qt

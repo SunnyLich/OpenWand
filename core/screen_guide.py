@@ -198,6 +198,8 @@ def local_target(
     click can activate a control outside its text, such as a button's edge or
     icon. When the next step's label has newly appeared since then, that click
     did its job, so the guide moves on instead of highlighting the same step.
+    Not when this step's label has only just appeared as well: a dialog opened
+    with both, and the user can't have done this step yet.
 
     And when this step's label was there before the user's last click or key
     and is gone now (its menu closed), the guide points at the nearest earlier
@@ -205,17 +207,23 @@ def local_target(
     """
     found = _Rows(rows, boxes, dialog=dialog)
     before = _Rows(previous) if previous is not None else None
-    if before is not None and step + 1 < len(steps):
+
+    def shown(labels: list[str], on_screen: _Rows) -> bool:
+        return any(on_screen.find(label) is not None for label in labels)
+
+    labels = steps[step]["labels"]
+    just_appeared = before is not None and shown(labels, found) and not shown(labels, before)
+    if before is not None and not just_appeared and step + 1 < len(steps):
         for label in steps[step + 1]["labels"]:
             if before.find(label) is None and (row := found.find(label)) is not None and row != _AMBIGUOUS:
                 return {"row": row, "step": step + 1, "advance": True}
-    for label in steps[step]["labels"]:
+    for label in labels:
         row = found.find(label)
         if row == _AMBIGUOUS:
             return {}
         if row is not None:
             return {"row": row, "step": step, "advance": True}
-    if before is not None and any(before.find(label) is not None for label in steps[step]["labels"]):
+    if before is not None and shown(labels, before):
         for candidate in range(step - 1, -1, -1):
             for label in steps[candidate]["labels"]:
                 row = found.find(label)

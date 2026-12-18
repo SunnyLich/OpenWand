@@ -66,6 +66,8 @@ _SCROLL_SETTLE_MS = 350
 # When a step's control isn't found, look once more this much later before asking a model:
 # the menu may still have been opening when the window was read.
 _REREAD_MS = 180
+# Windows fades and grows a new dialog into place: until then its words are missing or in the wrong spot.
+_OPENING_MS = 250
 # A step that still isn't found is looked for again, the AI included, after a wait
 # the bar counts down: 5 s the first time, 10 s after that, three times in all. Then
 # the bar offers Retry instead, so an idle guide doesn't keep sending the screen to a model.
@@ -1091,6 +1093,9 @@ class ScreenGuide(QObject):
         self.box: Rect | None = None
         self.hit: Rect | None = None
         self.surface: Surface | None = None
+        # The dialog last read, and when the guide first saw it.
+        self.dialog = 0
+        self.dialog_since = 0.0
         self.rows: list[Label] = []
         # Whether other windows covered part of the app in the capture the rows came from.
         self.capture_covered = False
@@ -1486,6 +1491,14 @@ class ScreenGuide(QObject):
             self._pause()
             return
         self.surface = surface
+        if surface.dialog:
+            now = time.monotonic()
+            if surface.hwnd != self.dialog:
+                self.dialog, self.dialog_since = surface.hwnd, now
+            opening = _OPENING_MS - int((now - self.dialog_since) * 1000)
+            if opening > 0:
+                self.capture_timer.start(opening)
+                return
         if not self._dock_over(surface):
             # The bar is beside the app, not on it: nothing of it can end up in the picture.
             self._read_pixels(target, surface)

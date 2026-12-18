@@ -2802,7 +2802,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 142
+      "node_count": 144
     },
     {
       "path": "tests/test_screen_guide_screens.py",
