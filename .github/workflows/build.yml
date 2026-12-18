@@ -410,6 +410,26 @@ jobs:
       - name: Smoke-test packaged macOS runtime
         run: ./.venv-build/bin/python scripts/run_launcher_smoke.py --kind packaged --timeout 240
 
+      - name: Verify macOS bundle languages
+        run: |
+          set -euo pipefail
+          contents=dist/OpenWand.app/Contents
+          echo "CFBundleLocalizations:"
+          plutil -extract CFBundleLocalizations json -o - "$contents/Info.plist"
+          echo
+          for lang in en zh-Hans zh-Hant es fr; do
+            strings="$contents/Resources/$lang.lproj/InfoPlist.strings"
+            if [ ! -f "$strings" ]; then
+              echo "::error::Missing $strings"
+              find "$contents" -name InfoPlist.strings -print
+              exit 1
+            fi
+            plutil -lint "$strings"
+            for key in CFBundleDisplayName NSMicrophoneUsageDescription NSAppleEventsUsageDescription; do
+              plutil -convert json -o - "$strings" | grep -q "\"$key\"" || { echo "::error::$lang.lproj lacks $key"; exit 1; }
+            done
+          done
+
       - name: Upload packaged macOS user journey evidence
         if: always()
         uses: actions/upload-artifact@v4

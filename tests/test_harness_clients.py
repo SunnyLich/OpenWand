@@ -1079,4 +1079,5 @@ def test_codex_dynamic_tool_spec_lists_the_open_programs():
 
     assert spec["name"] == "show_screen_guide"
     assert spec["inputSchema"]["additionalProperties"] is False
-    assert spec["inputSchema"]["properties"]["app"]["enum"] == ["paintdotnet", "Discord"]
+    # Sorted by name, so the tool text stays the same when the user switches windows.
+    assert spec["inputSchema"]["properties"]["app"]["enum"] == ["Discord", "paintdotnet"]

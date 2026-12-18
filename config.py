@@ -892,6 +892,7 @@ def _load_config() -> None:
     global PRIVACY_HIDE_SECRETS, PRIVACY_HIDE_CONTACT_DETAILS, PRIVACY_HIDE_FINANCIAL_DETAILS
     global PRIVACY_HIDE_GOVERNMENT_IDS, PRIVACY_HIDE_URLS
     global PROMPT_INJECTION_PROTECTION, PROMPT_INJECTION_WARN, SCREEN_GUIDE_WARNING
+    global SCREEN_GUIDE_ALLOWED_APPS, SCREEN_GUIDE_REPLY_LAYOUT
     global APP_LANGUAGE, ASSISTANT_LANGUAGE
     global THEME_DARK_BG, THEME_DARK_SURFACE, THEME_DARK_TEXT, THEME_DARK_ACCENT
     global THEME_LIGHT_BG, THEME_LIGHT_SURFACE, THEME_LIGHT_TEXT, THEME_LIGHT_ACCENT
@@ -1086,6 +1087,12 @@ def _load_config() -> None:
     PROMPT_INJECTION_WARN = env_bool("PROMPT_INJECTION_WARN", True)
     # Warn before the Windows screen guide reads an app window.
     SCREEN_GUIDE_WARNING = env_bool("SCREEN_GUIDE_WARNING", True)
+    # Programs the user chose "Always allow" for in that warning ("|" can't be in a file name).
+    SCREEN_GUIDE_ALLOWED_APPS = [
+        name for name in (part.strip() for part in os.getenv("SCREEN_GUIDE_ALLOWED_APPS", "").split("|")) if name
+    ]
+    # How the user last left the guide's reply panel: "width,height,steps width,collapsed".
+    SCREEN_GUIDE_REPLY_LAYOUT = os.getenv("SCREEN_GUIDE_REPLY_LAYOUT", "")
     # Customizable theme templates. Each mode (light/dark) is a template of four
     # base colours; switching mode swaps the template. The rest of the palette
     # (cards, borders, buttons, hovers) is derived from these four, so the user
@@ -1425,6 +1432,65 @@ def set_screen_guide_warning(enabled: bool) -> bool:
     except Exception:
         pass  # best-effort: the in-memory choice still applies this session
     return SCREEN_GUIDE_WARNING
+
+
+def set_screen_guide_reply_layout(width: int, height: int, steps_width: int, collapsed: bool) -> str:
+    """Remember the size and split the user gave the guide's reply panel, for the next guide."""
+    global SCREEN_GUIDE_REPLY_LAYOUT
+    SCREEN_GUIDE_REPLY_LAYOUT = f"{int(width)},{int(height)},{int(steps_width)},{1 if collapsed else 0}"
+    try:
+        write_env_file(_ENV_FILE, {"SCREEN_GUIDE_REPLY_LAYOUT": SCREEN_GUIDE_REPLY_LAYOUT})
+    except Exception:
+        pass  # best-effort: the in-memory layout still applies this session
+    return SCREEN_GUIDE_REPLY_LAYOUT
+
+
+# One Windows program that hosts every Store app (Calculator, Photos, Settings):
+# allowing it would allow them all, so it is asked about every time.
+_SCREEN_GUIDE_SHARED_HOSTS = {"applicationframehost"}
+
+
+def _screen_guide_app_key(program: str) -> str:
+    name = str(program or "").strip().casefold()
+    return name[:-4] if name.endswith(".exe") else name
+
+
+def screen_guide_asks(program: str) -> bool:
+    """Whether to ask before a screen guide reads this program's window.
+
+    It asks unless the warning is turned off in Settings or the user chose
+    "Always allow" for this program. A window whose program is not known is
+    always asked about.
+    """
+    if not SCREEN_GUIDE_WARNING:
+        return False
+    key = _screen_guide_app_key(program)
+    return not key or key not in {_screen_guide_app_key(name) for name in SCREEN_GUIDE_ALLOWED_APPS}
+
+
+def allow_screen_guide_app(program: str) -> bool:
+    """Remember "Always allow" for one program. False when it can't be remembered, so it is asked again."""
+    global SCREEN_GUIDE_ALLOWED_APPS
+    key = _screen_guide_app_key(program)
+    if not key or "|" in key or key in _SCREEN_GUIDE_SHARED_HOSTS:
+        return False
+    if key not in {_screen_guide_app_key(name) for name in SCREEN_GUIDE_ALLOWED_APPS}:
+        SCREEN_GUIDE_ALLOWED_APPS = [*SCREEN_GUIDE_ALLOWED_APPS, key]
+        try:
+            write_env_file(_ENV_FILE, {"SCREEN_GUIDE_ALLOWED_APPS": "|".join(SCREEN_GUIDE_ALLOWED_APPS)})
+        except Exception:
+            pass  # best-effort: the in-memory choice still applies this session
+    return True
+
+
+def forget_screen_guide_apps() -> None:
+    """Ask again for every program."""
+    global SCREEN_GUIDE_ALLOWED_APPS
+    SCREEN_GUIDE_ALLOWED_APPS = []
+    try:
+        write_env_file(_ENV_FILE, {"SCREEN_GUIDE_ALLOWED_APPS": ""})
+    except Exception:
+        pass
 
 
 def set_chat_enter_send(enabled: bool) -> bool:

@@ -32,15 +32,15 @@
     </message>
     <message>
       <source>Run setup check</source>
-      <translation>Lancer la verification de configuration</translation>
+      <translation>Vérifier la configuration</translation>
     </message>
     <message>
       <source>Check provider, speech, hotkey, and privacy readiness.</source>
-      <translation>Verifie le fournisseur, la voix, les raccourcis et la confidentialite.</translation>
+      <translation>Vérifie le fournisseur, la voix, les raccourcis et la confidentialité.</translation>
     </message>
     <message>
       <source>Setup check</source>
-      <translation>Verification de configuration</translation>
+      <translation>Vérification de configuration</translation>
     </message>
     <message>
       <source>Health Status</source>
@@ -64,19 +64,19 @@
     </message>
     <message>
       <source>Privacy Report</source>
-      <translation>Rapport de confidentialite</translation>
+      <translation>Rapport de confidentialité</translation>
     </message>
     <message>
       <source>Privacy redaction report</source>
-      <translation>Rapport de masquage de confidentialite</translation>
+      <translation>Rapport de masquage de confidentialité</translation>
     </message>
     <message>
       <source>Privacy: {count} redacted</source>
-      <translation>Confidentialite : {count} masques</translation>
+      <translation>Confidentialité : {count} masqués</translation>
     </message>
     <message>
       <source>Privacy: {count} item(s) detected and censored.</source>
-      <translation>Confidentialite : {count} element(s) detectes et masques.</translation>
+      <translation>Confidentialité : {count} élément(s) détectés et masqués.</translation>
     </message>
     <message>
       <source>item(s) detected and censored.</source>
@@ -84,7 +84,7 @@
     </message>
     <message>
       <source>Sensitive data</source>
-      <translation>Donnees sensibles</translation>
+      <translation>Données sensibles</translation>
     </message>
     <message>
       <source>Bearer token</source>
@@ -104,7 +104,7 @@
     </message>
     <message>
       <source>Private key</source>
-      <translation>Cle privee</translation>
+      <translation>Clé privée</translation>
     </message>
     <message>
       <source>SSN</source>
@@ -300,7 +300,7 @@
     </message>
     <message>
       <source>Custom prompt</source>
-      <translation>Prompt personnalise</translation>
+      <translation>Prompt personnalisé</translation>
     </message>
     <message>
       <source>ESC to cancel</source>
@@ -372,7 +372,7 @@
     </message>
     <message>
       <source>Add a row for each provider you want to use. Alias is optional - useful when you have multiple keys for the same provider. Custom endpoints are configured below.</source>
-      <translation>Ajoutez une ligne pour chaque fournisseur a utiliser. L'alias est facultatif et utile si vous avez plusieurs cles pour le meme fournisseur. Les endpoints personnalises se configurent ci-dessous.</translation>
+      <translation>Ajoutez une ligne pour chaque fournisseur à utiliser. L'alias est facultatif et utile si vous avez plusieurs clés pour le même fournisseur. Les endpoints personnalisés se configurent ci-dessous.</translation>
     </message>
     <message>
       <source>Add a short instruction, correction, or context update.</source>
@@ -1020,31 +1020,31 @@ Cartes, bordures et boutons sont ombrés automatiquement à partir de ces quatre
     </message>
     <message>
       <source>Custom (OpenAI-compatible)</source>
-      <translation>Personnalise (compatible OpenAI)</translation>
+      <translation>Personnalisé (compatible OpenAI)</translation>
     </message>
     <message>
       <source>Custom / enter manually?</source>
-      <translation>Personnalise / saisir manuellement ?</translation>
+      <translation>Personnalisé / saisir manuellement ?</translation>
     </message>
     <message>
       <source>Custom / enter manually…</source>
-      <translation>Personnalise / saisir manuellement...</translation>
+      <translation>Personnalisé / saisir manuellement...</translation>
     </message>
     <message>
       <source>Custom API key</source>
-      <translation>Cle API personnalisee</translation>
+      <translation>Clé API personnalisée</translation>
     </message>
     <message>
       <source>Custom Provider</source>
-      <translation>Fournisseur personnalise</translation>
+      <translation>Fournisseur personnalisé</translation>
     </message>
     <message>
       <source>Custom provider</source>
-      <translation>Fournisseur personnalise</translation>
+      <translation>Fournisseur personnalisé</translation>
     </message>
     <message>
       <source>Custom provider key stored in OS keychain</source>
-      <translation>Cle du fournisseur personnalise enregistree dans le trousseau du systeme</translation>
+      <translation>Clé du fournisseur personnalisé enregistrée dans le trousseau du système</translation>
     </message>
     <message>
       <source>DICTATION (HOLD TO TYPE)</source>
@@ -3026,11 +3026,11 @@ Laisser le modèle décider — expose un outil de document ouvert pendant la r�
     </message>
     <message>
       <source>Model file access</source>
-      <translation>Acc?s du mod?le aux fichiers</translation>
+      <translation>Accès du modèle aux fichiers</translation>
     </message>
     <message>
       <source>One folder per line. Leave empty to turn local file access off.</source>
-      <translation>Un dossier par ligne. Laissez vide pour d?sactiver l?acc?s aux fichiers locaux.</translation>
+      <translation>Un dossier par ligne. Laissez vide pour désactiver l’accès aux fichiers locaux.</translation>
     </message>
     <message>
       <source>Ask before writing</source>
@@ -3042,15 +3042,15 @@ Laisser le modèle décider — expose un outil de document ouvert pendant la r�
     </message>
     <message>
       <source>One private pattern per line. Matching files are always refused.</source>
-      <translation>Un motif priv? par ligne. Les fichiers correspondants sont toujours refus?s.</translation>
+      <translation>Un motif privé par ligne. Les fichiers correspondants sont toujours refusés.</translation>
     </message>
     <message>
       <source>Folders the model may use</source>
-      <translation>Dossiers que le mod?le peut utiliser</translation>
+      <translation>Dossiers que le modèle peut utiliser</translation>
     </message>
     <message>
       <source>Private file patterns</source>
-      <translation>Motifs de fichiers priv?s</translation>
+      <translation>Motifs de fichiers privés</translation>
     </message>
     <message>
       <source>Files and folders to block</source>
@@ -3176,11 +3176,11 @@ Continuer ?</translation>
     </message>
     <message>
       <source>Kokoro install failed: {message}</source>
-      <translation>L'installation de Kokoro a echoue : {message}</translation>
+      <translation>L'installation de Kokoro a échoué : {message}</translation>
     </message>
     <message>
       <source>Kokoro installed. Click Test TTS to download/load the voice.</source>
-      <translation>Kokoro est installe. Cliquez sur Tester TTS pour telecharger/charger la voix.</translation>
+      <translation>Kokoro est installé. Cliquez sur Tester TTS pour télécharger/charger la voix.</translation>
     </message>
     <message>
       <source>Playback</source>
@@ -3196,7 +3196,7 @@ Continuer ?</translation>
     </message>
     <message>
       <source>Runs Kokoro directly in OpenWand. No server, API key, reference audio, or voice clone is needed.</source>
-      <translation>Execute Kokoro directement dans OpenWand. Aucun serveur, cle API, audio de reference ni clonage de voix n'est necessaire.</translation>
+      <translation>Exécute Kokoro directement dans OpenWand. Aucun serveur, clé API, audio de référence ni clonage de voix n'est nécessaire.</translation>
     </message>
     <message>
       <source>Voice</source>
@@ -3216,7 +3216,7 @@ Continuer ?</translation>
     </message>
     <message>
       <source>Built-in Kokoro voice name, such as af_heart, af_bella, af_sky, am_adam, or am_michael.</source>
-      <translation>Nom de voix integree Kokoro, par exemple af_heart, af_bella, af_sky, am_adam ou am_michael.</translation>
+      <translation>Nom de voix intégrée Kokoro, par exemple af_heart, af_bella, af_sky, am_adam ou am_michael.</translation>
     </message>
     <message>
       <source>Kokoro language code. Use a for American English, b for British English, e for Spanish, f for French.</source>
@@ -3249,16 +3249,16 @@ Continue?</source>
       <translation>OpenWand va installer Kokoro dans cet environnement Python.
 
 Paquets : kokoro&gt;=0.9.4, soundfile
-Stockage estime : jusqu a environ 2 Go si des dependances vocales manquent ; moins si elles sont deja installees. La premiere utilisation peut aussi telecharger le cache du modele Kokoro.
+Stockage estimé : jusqu'à environ 2 Go si des dépendances vocales manquent ; moins si elles sont déjà installées. La première utilisation peut aussi télécharger le cache du modèle Kokoro.
 
-Parametres Kokoro actuels :
+Paramètres Kokoro actuels :
 Voix : {voice}
 Code de langue : {lang_code}
 Vitesse : {speed}
-Frequence d'echantillonnage : {sample_rate} Hz
+Fréquence d'échantillonnage : {sample_rate} Hz
 Volume : {volume}
 
-Sous Windows, Kokoro peut aussi necessiter eSpeak NG installe separement si Tester TTS signale une erreur de phonemes/espeak.
+Kokoro peut aussi nécessiter l'installation séparée d'eSpeak NG si Tester TTS signale une erreur de phonèmes/espeak (Windows : installez eSpeak NG ; macOS : brew install espeak-ng ; Linux : apt install espeak-ng).
 
 Continuer ?</translation>
     </message>
@@ -3280,7 +3280,7 @@ Continuer ?</translation>
     </message>
     <message>
       <source>ElevenLabs install failed: {message}</source>
-      <translation>L'installation de ElevenLabs a echoue : {message}</translation>
+      <translation>L'installation d'ElevenLabs a échoué : {message}</translation>
     </message>
     <message>
       <source>Installer log</source>
@@ -3292,7 +3292,7 @@ Continuer ?</translation>
     </message>
     <message>
       <source>Installer opened in a OpenWand installer window. Progress and errors will appear there.</source>
-      <translation>Le programme d'installation s'est ouvert dans une fenetre OpenWand. La progression et les erreurs y apparaitront.</translation>
+      <translation>Le programme d'installation s'est ouvert dans une fenêtre OpenWand. La progression et les erreurs y apparaîtront.</translation>
     </message>
     <message>
       <source>OpenWand {display_name} installer</source>
@@ -3308,19 +3308,19 @@ Continuer ?</translation>
     </message>
     <message>
       <source>Installer window launched. You can close Settings; leave the terminal open until it finishes.</source>
-      <translation>Fenetre du programme d'installation ouverte. Vous pouvez fermer les parametres; laissez le terminal ouvert jusqu'a la fin.</translation>
+      <translation>Fenêtre du programme d'installation ouverte. Vous pouvez fermer les paramètres ; laissez le terminal ouvert jusqu'à la fin.</translation>
     </message>
     <message>
       <source>starting installer</source>
-      <translation>demarrage du programme d'installation</translation>
+      <translation>démarrage du programme d'installation</translation>
     </message>
     <message>
       <source>starting pip</source>
-      <translation>demarrage de pip</translation>
+      <translation>démarrage de pip</translation>
     </message>
     <message>
       <source>checking installed packages</source>
-      <translation>verification des paquets installes</translation>
+      <translation>vérification des paquets installés</translation>
     </message>
     <message>
       <source>resolving packages</source>
@@ -3328,7 +3328,7 @@ Continuer ?</translation>
     </message>
     <message>
       <source>downloading packages</source>
-      <translation>telechargement des paquets</translation>
+      <translation>téléchargement des paquets</translation>
     </message>
     <message>
       <source>installing packages</source>
@@ -3360,7 +3360,7 @@ Continuer ?</translation>
     </message>
     <message>
       <source>completed successfully</source>
-      <translation>termine avec succes</translation>
+      <translation>terminé avec succès</translation>
     </message>
     <message>
       <source>OpenWand wants permission to modify a local file.</source>
@@ -3548,7 +3548,7 @@ Vitesse : {speed}
 Fréquence d'échantillonnage : {sample_rate} Hz
 Volume : {volume}
 
-Sous Windows, Kokoro peut aussi nécessiter l'installation séparée d'eSpeak NG si Test TTS signale une erreur de phonème/espeak.
+Kokoro peut aussi nécessiter l'installation séparée d'eSpeak NG si Tester TTS signale une erreur de phonèmes/espeak (Windows : installez eSpeak NG ; macOS : brew install espeak-ng ; Linux : apt install espeak-ng).
 
 Continuer ?</translation>
     </message>
@@ -4486,7 +4486,7 @@ Laisser le modèle décider — proposer les outils de contexte du navigateur. L
     </message>
     <message>
       <source>FAIL</source>
-      <translation>ECHEC</translation>
+      <translation>ÉCHEC</translation>
     </message>
     <message>
       <source>Bubble scroll snap delay (s)</source>
@@ -4506,7 +4506,7 @@ Laisser le modèle décider — proposer les outils de contexte du navigateur. L
     </message>
     <message>
       <source>Privacy redaction</source>
-      <translation>Masquage de confidentialite</translation>
+      <translation>Masquage de confidentialité</translation>
     </message>
     <message>
       <source>UI worker</source>
@@ -4546,7 +4546,7 @@ Laisser le modèle décider — proposer les outils de contexte du navigateur. L
     </message>
     <message>
       <source>Screenshot capture</source>
-      <translation>Capture d'ecran</translation>
+      <translation>Capture d'écran</translation>
     </message>
     <message>
       <source>Microphone</source>
@@ -4558,11 +4558,11 @@ Laisser le modèle décider — proposer les outils de contexte du navigateur. L
     </message>
     <message>
       <source>LLM route incomplete: {route}.</source>
-      <translation>Route LLM incompl?te : {route}.</translation>
+      <translation>Route LLM incomplète : {route}.</translation>
     </message>
     <message>
       <source>TTS is off.</source>
-      <translation>Le TTS est desactive.</translation>
+      <translation>Le TTS est désactivé.</translation>
     </message>
     <message>
       <source>TTS provider configured: {provider}.</source>
@@ -4570,7 +4570,7 @@ Laisser le modèle décider — proposer les outils de contexte du navigateur. L
     </message>
     <message>
       <source>STT model configured: {model}.</source>
-      <translation>Modele STT configure : {model}.</translation>
+      <translation>Modèle STT configuré : {model}.</translation>
     </message>
     <message>
       <source>STT is not configured; voice and dictation can stay off.</source>
@@ -4582,11 +4582,11 @@ Laisser le modèle décider — proposer les outils de contexte du navigateur. L
     </message>
     <message>
       <source>Privacy redaction is on.</source>
-      <translation>Le masquage de confidentialite est active.</translation>
+      <translation>Le masquage de confidentialité est activé.</translation>
     </message>
     <message>
       <source>Privacy redaction is off.</source>
-      <translation>Le masquage de confidentialit? est d?sactiv?.</translation>
+      <translation>Le masquage de confidentialité est désactivé.</translation>
     </message>
     <message>
       <source>{label} worker responded.</source>
@@ -4598,7 +4598,7 @@ Laisser le modèle décider — proposer les outils de contexte du navigateur. L
     </message>
     <message>
       <source>LLM route responded.</source>
-      <translation>La route LLM a r?pondu.</translation>
+      <translation>La route LLM a répondu.</translation>
     </message>
     <message>
       <source>LLM route test did not respond.</source>
@@ -4606,23 +4606,23 @@ Laisser le modèle décider — proposer les outils de contexte du navigateur. L
     </message>
     <message>
       <source>LLM test failed: {message}</source>
-      <translation>Echec du test LLM : {message}</translation>
+      <translation>Échec du test LLM : {message}</translation>
     </message>
     <message>
       <source>Speech recognition is ready.</source>
-      <translation>La reconnaissance vocale est prete.</translation>
+      <translation>La reconnaissance vocale est prête.</translation>
     </message>
     <message>
       <source>Speech recognition will warm up on first voice or dictation use.</source>
-      <translation>La reconnaissance vocale se pr?parera lors de la premi?re utilisation de la voix ou de la dict?e.</translation>
+      <translation>La reconnaissance vocale se préparera lors de la première utilisation de la voix ou de la dictée.</translation>
     </message>
     <message>
       <source>TTS is off; replies will stay text-only.</source>
-      <translation>Le TTS est desactive ; les reponses resteront en texte seul.</translation>
+      <translation>Le TTS est désactivé ; les réponses resteront en texte seul.</translation>
     </message>
     <message>
       <source>TTS synthesis responded with {provider}.</source>
-      <translation>La synth?se TTS a r?pondu avec {provider}.</translation>
+      <translation>La synthèse TTS a répondu avec {provider}.</translation>
     </message>
     <message>
       <source>TTS synthesis did not return audio.</source>
@@ -4630,7 +4630,7 @@ Laisser le modèle décider — proposer les outils de contexte du navigateur. L
     </message>
     <message>
       <source>Native permission check did not respond.</source>
-      <translation>La verification des permissions natives n'a pas repondu.</translation>
+      <translation>La vérification des permissions natives n'a pas répondu.</translation>
     </message>
     <message>
       <source>Accessibility permission: {value}.</source>
@@ -4638,7 +4638,7 @@ Laisser le modèle décider — proposer les outils de contexte du navigateur. L
     </message>
     <message>
       <source>Screen recording permission: {value}.</source>
-      <translation>Permission d'enregistrement de l'ecran : {value}.</translation>
+      <translation>Permission d'enregistrement de l'écran : {value}.</translation>
     </message>
     <message>
       <source>Microphone permission: {value}.</source>
@@ -4646,23 +4646,23 @@ Laisser le modèle décider — proposer les outils de contexte du navigateur. L
     </message>
     <message>
       <source>No privacy redactions in the latest request.</source>
-      <translation>Aucun masquage de confidentialite dans la derniere requete.</translation>
+      <translation>Aucun masquage de confidentialité dans la dernière requête.</translation>
     </message>
     <message>
       <source>Recommendation: check the LLM provider, model, API key, or fallback settings.</source>
-      <translation>Recommandation : v?rifiez le fournisseur LLM, le mod?le, la cl? API ou les param?tres de secours.</translation>
+      <translation>Recommandation : vérifiez le fournisseur LLM, le modèle, la clé API ou les paramètres de secours.</translation>
     </message>
     <message>
       <source>Recommendation: restart OpenWand and try the setup check again.</source>
-      <translation>Recommandation : red?marrez OpenWand puis relancez la v?rification de configuration.</translation>
+      <translation>Recommandation : redémarrez OpenWand puis relancez la vérification de configuration.</translation>
     </message>
     <message>
       <source>Recommendation: restart OpenWand and try Health Status again.</source>
-      <translation>Recommandation : red?marrez OpenWand puis r?essayez ?tat de sant?.</translation>
+      <translation>Recommandation : redémarrez OpenWand puis réessayez État de santé.</translation>
     </message>
     <message>
       <source>Recommendation: check the TTS provider, voice, and API key in Settings.</source>
-      <translation>Recommandation : v?rifiez le fournisseur TTS, la voix et la cl? API dans les param?tres.</translation>
+      <translation>Recommandation : vérifiez le fournisseur TTS, la voix et la clé API dans les paramètres.</translation>
     </message>
     <message>
       <source>Recommendation: allow Accessibility/Input Monitoring permissions for OpenWand.</source>
@@ -4670,7 +4670,7 @@ Laisser le modèle décider — proposer les outils de contexte du navigateur. L
     </message>
     <message>
       <source>Recommendation: allow Screen Recording permission for OpenWand.</source>
-      <translation>Recommandation : autorisez la permission d?enregistrement de l??cran pour OpenWand.</translation>
+      <translation>Recommandation : autorisez la permission d’enregistrement de l’écran pour OpenWand.</translation>
     </message>
     <message>
       <source>Recommendation: allow Microphone permission for OpenWand.</source>
@@ -4678,11 +4678,11 @@ Laisser le modèle décider — proposer les outils de contexte du navigateur. L
     </message>
     <message>
       <source>Recommendation: open the privacy report to review safe redacted previews.</source>
-      <translation>Recommandation : ouvrez le rapport de confidentialit? pour v?rifier les aper?us masqu?s s?rs.</translation>
+      <translation>Recommandation : ouvrez le rapport de confidentialité pour vérifier les aperçus masqués sûrs.</translation>
     </message>
     <message>
       <source>Recommendation: turn on Trust/privacy mode before sending sensitive context.</source>
-      <translation>Recommandation : activez le mode confiance/confidentialit? avant d?envoyer un contexte sensible.</translation>
+      <translation>Recommandation : activez le mode confiance/confidentialité avant d’envoyer un contexte sensible.</translation>
     </message>
     <message>
       <source>LLM route uses {provider} but you are not logged in.</source>
@@ -4878,7 +4878,7 @@ Laisser le modèle décider — proposer les outils de contexte du navigateur. L
     </message>
     <message>
       <source>Custom</source>
-      <translation>Personnalise</translation>
+      <translation>Personnalisé</translation>
     </message>
     <message>
       <source>Start OpenWand when you sign in</source>
@@ -5306,7 +5306,7 @@ Vitesse : {speed}
 Fréquence d'échantillonnage : {sample_rate} Hz
 Volume : {volume}
 
-Sous Windows, Kokoro peut aussi nécessiter l'installation séparée d'eSpeak NG si Test TTS signale une erreur de phonème/espeak.
+Kokoro peut aussi nécessiter l'installation séparée d'eSpeak NG si Tester TTS signale une erreur de phonèmes/espeak (Windows : installez eSpeak NG ; macOS : brew install espeak-ng ; Linux : apt install espeak-ng).
 
 Continuer ?</translation>
     </message>
@@ -5824,7 +5824,7 @@ Continuer ?</translation>
     </message>
     <message>
       <source>{display_name} apply failed.</source>
-      <translation>L'application de {display_name} a echoue.</translation>
+      <translation>L'application de {display_name} a échoué.</translation>
     </message>
     <message>
       <source>{display_name} staged install is waiting for OpenWand to close.</source>
@@ -5836,11 +5836,11 @@ Continuer ?</translation>
     </message>
     <message>
       <source>{display_name} staged install is verifying package files.</source>
-      <translation>L'installation preparee de {display_name} verifie les fichiers du paquet.</translation>
+      <translation>L'installation préparée de {display_name} vérifie les fichiers du paquet.</translation>
     </message>
     <message>
       <source>{display_name} staged install failed: {message}</source>
-      <translation>L'installation preparee de {display_name} a echoue : {message}</translation>
+      <translation>L'installation préparée de {display_name} a échoué : {message}</translation>
     </message>
     <message>
       <source>{display_name} packages are staged. Click Restart app now to close OpenWand and apply them.</source>
@@ -5848,7 +5848,7 @@ Continuer ?</translation>
     </message>
     <message>
       <source>{display_name} packages are staged. Click Restart app now to close OpenWand, replace locked files, verify the install, and reopen.</source>
-      <translation>Les paquets de {display_name} sont prepares. Cliquez sur Redemarrer l'app maintenant pour fermer OpenWand, remplacer les fichiers verrouilles, verifier l'installation et rouvrir.</translation>
+      <translation>Les paquets de {display_name} sont préparés. Cliquez sur Redémarrer l'app maintenant pour fermer OpenWand, remplacer les fichiers verrouillés, vérifier l'installation et rouvrir.</translation>
     </message>
     <message>
       <source>{display_name} packages stay staged and will be applied the next time OpenWand restarts.</source>
@@ -5856,7 +5856,7 @@ Continuer ?</translation>
     </message>
     <message>
       <source>{display_name} installed and model ready: {summary}.</source>
-      <translation>{display_name} installe et modele pret : {summary}.</translation>
+      <translation>{display_name} installé et modèle prêt : {summary}.</translation>
     </message>
     <message>
       <source>{display_name} package files match this OpenWand release.</source>
@@ -5868,23 +5868,23 @@ Continuer ?</translation>
     </message>
     <message>
       <source>STT package install failed: {message}</source>
-      <translation>L'installation du paquet STT a echoue : {message}</translation>
+      <translation>L'installation du paquet STT a échoué : {message}</translation>
     </message>
     <message>
       <source>STT package installed, but model download/load failed: {message}</source>
-      <translation>Le paquet STT est installe, mais le telechargement/chargement du modele a echoue : {message}</translation>
+      <translation>Le paquet STT est installé, mais le téléchargement/chargement du modèle a échoué : {message}</translation>
     </message>
     <message>
       <source>STT package installed; downloading or loading Whisper model {model}.</source>
-      <translation>Paquet STT installe ; telechargement ou chargement du modele Whisper {model}.</translation>
+      <translation>Paquet STT installé ; téléchargement ou chargement du modèle Whisper {model}.</translation>
     </message>
     <message>
       <source>Kokoro package install failed: {message}</source>
-      <translation>L'installation du paquet Kokoro a echoue : {message}</translation>
+      <translation>L'installation du paquet Kokoro a échoué : {message}</translation>
     </message>
     <message>
       <source>Kokoro package installed, but voice asset preparation failed: {message}</source>
-      <translation>Le paquet Kokoro est installe, mais la preparation des ressources vocales a echoue : {message}</translation>
+      <translation>Le paquet Kokoro est installé, mais la préparation des ressources vocales a échoué : {message}</translation>
     </message>
     <message>
       <source>Kokoro package installed; {detail}.</source>
@@ -5892,11 +5892,11 @@ Continuer ?</translation>
     </message>
     <message>
       <source>verifying runtime import</source>
-      <translation>verification de l'importation d'execution</translation>
+      <translation>vérification de l'importation d'exécution</translation>
     </message>
     <message>
       <source>verifying Torch</source>
-      <translation>verification de Torch</translation>
+      <translation>vérification de Torch</translation>
     </message>
     <message><source>Speech warm-up failed.</source><translation>Échec de la préparation des services vocaux.</translation></message>
     <message><source>Speech warm-up finished; one service will retry when needed.</source><translation>La préparation des services vocaux est terminée ; un service réessaiera si nécessaire.</translation></message>
@@ -6307,8 +6307,8 @@ Les caches partagés uv/pip et les modèles Hugging Face sans rapport ne seront 
     <message><source>Chart created and verified in Calc.</source><translation>Graphique créé et vérifié dans Calc.</translation></message>
     <message><source>Calc could not verify the reviewed chart action.</source><translation>Calc n'a pas pu vérifier l'action du graphique examiné.</translation></message>
     <message><source>This Calc window was opened before OpenWand's background action session. Save your work and restart LibreOffice once; OpenWand will then create charts without taking focus.</source><translation>Cette fenêtre Calc a été ouverte avant la session d'action en arrière-plan d'OpenWand. Enregistrez votre travail et redémarrez LibreOffice une fois ; OpenWand créera alors des graphiques sans se concentrer.</translation></message>
-    <message><source>Focusless Calc actions are not available in this session. OpenWand did not change the spreadsheet.</source><translation>Les actions Focusless Calc ne sont pas disponibles dans cette session. OpenWand n'a pas modifié la feuille de calcul.</translation></message>
-    <message><source>Calc chart cancelled. Nothing was changed.</source><translation>Graphique de calcul annulé. Rien n'a été changé.</translation></message>
+    <message><source>Focusless Calc actions are not available in this session. OpenWand did not change the spreadsheet.</source><translation>Les actions Calc sans prise de focus ne sont pas disponibles dans cette session. OpenWand n’a pas modifié la feuille de calcul.</translation></message>
+    <message><source>Calc chart cancelled. Nothing was changed.</source><translation>Graphique Calc annulé. Rien n’a été modifié.</translation></message>
     <message><source>Chart created in LibreOffice Calc.</source><translation>Graphique créé dans LibreOffice Calc.</translation></message>
     <message><source>Calc did not confirm the change.</source><translation>Calc n'a pas confirmé le changement.</translation></message>
     <message><source>OpenWand couldn't prepare the Calc chart preview: {error}</source><translation>OpenWand n'a pas pu préparer l'aperçu du graphique Calc : {error}</translation></message>
@@ -6330,10 +6330,10 @@ Les caches partagés uv/pip et les modèles Hugging Face sans rapport ne seront 
     <message><source>Building the exact preview from the validated range...</source><translation>Construire l'aperçu exact à partir de la plage validée...</translation></message>
     <message><source>The Calc action preview could not be prepared.</source><translation>L'aperçu de l'action Calc n'a pas pu être préparé.</translation></message>
     <message><source>The model is still preparing the Calc operation; this may take a few more seconds.</source><translation>Le modèle prépare toujours l'opération Calc ; cela peut prendre quelques secondes supplémentaires.</translation></message>
-    <message><source>Calc action cancelled. Nothing was changed.</source><translation>Action de calcul annulée. Rien n'a été changé.</translation></message>
+    <message><source>Calc action cancelled. Nothing was changed.</source><translation>Action Calc annulée. Rien n’a été modifié.</translation></message>
     <message><source>Applying the reviewed action in Calc...</source><translation>Application de l'action révisée dans Calc...</translation></message>
     <message><source>Rechecking the range, applying the reviewed action, and verifying the result...</source><translation>Revérifier la plage, appliquer l'action examinée et vérifier le résultat...</translation></message>
-    <message><source>Calc action applied and verified.</source><translation>Action de calcul appliquée et vérifiée.</translation></message>
+    <message><source>Calc action applied and verified.</source><translation>Action Calc appliquée et vérifiée.</translation></message>
     <message><source>Calc could not verify the reviewed action.</source><translation>Calc n'a pas pu vérifier l'action examinée.</translation></message>
     <message><source>OpenWand couldn't prepare the Calc action preview: {error}</source><translation>OpenWand n'a pas pu préparer l'aperçu de l'action Calc : {error}</translation></message>
     <message><source>OpenWand couldn't apply the Calc action: {error}</source><translation>OpenWand n'a pas pu appliquer l'action Calc : {error}</translation></message>
@@ -6395,7 +6395,7 @@ Les caches partagés uv/pip et les modèles Hugging Face sans rapport ne seront 
     <message><source>Reviewed code change applied and verified.</source><translation>Modification du code révisée appliquée et vérifiée.</translation></message>
     <message><source>The reviewed code change could not be verified.</source><translation>Le changement de code examiné n'a pas pu être vérifié.</translation></message>
     <message><source>The active saved file could not be read.</source><translation>Le fichier enregistré actif n'a pas pu être lu.</translation></message>
-    <message><source>VS Code change cancelled. Nothing was changed.</source><translation>Changement de code VS annulé. Rien n'a été changé.</translation></message>
+    <message><source>VS Code change cancelled. Nothing was changed.</source><translation>Modification de VS Code annulée. Rien n’a été modifié.</translation></message>
     <message><source>Applied the code change in VS Code.</source><translation>Application du changement de code dans VS Code.</translation></message>
     <message><source>VS Code did not confirm the file change.</source><translation>VS Code n'a pas confirmé la modification du fichier.</translation></message>
     <message><source>OpenWand couldn't prepare the VS Code action: {error}</source><translation>OpenWand n'a pas pu préparer l'action VS Code : {error}</translation></message>
@@ -6812,6 +6812,91 @@ OpenWand se fermera pour terminer la réinitialisation. Rouvrez-le ensuite pour 
 {path}</translation></message>
     <message><source>OpenWand screen guide</source><translation>Guide à l'écran d'OpenWand</translation></message>
     <message><source>Cancel screen guide</source><translation>Annuler le guide à l'écran</translation></message>
+    <message><source>Skip this step</source><translation>Passer cette étape</translation></message>
+    <message><source>Show all steps</source><translation>Afficher toutes les étapes</translation></message>
+    <message><source>Next step</source><translation>Étape suivante</translation></message>
+    <message><source>Replan</source><translation>Replanifier</translation></message>
+    <message><source>Ask AI for a new plan from the screen as it is now</source><translation>Demander à l’IA un nouveau plan d’après l’écran actuel</translation></message>
+    <message><source>Asking AI for a new plan…</source><translation>Demande d’un nouveau plan à l’IA…</translation></message>
+    <message><source>AI couldn’t make a new plan.</source><translation>L’IA n’a pas pu créer de nouveau plan.</translation></message>
+    <message><source>OpenWand uses the same sign-in and settings as your Codex CLI, so ChatGPT agent conversations can also appear in your Codex history. Sign-in opens a terminal and your browser.</source><translation>OpenWand utilise la même connexion et les mêmes réglages que votre Codex CLI : les conversations de l'agent ChatGPT peuvent donc aussi apparaître dans votre historique Codex. La connexion ouvre un terminal et votre navigateur.</translation></message>
+    <message><source>OpenWand uses the same sign-in and settings as your Claude Code, so Claude Agent conversations can also appear in your Claude Code history. Sign-in opens a terminal and your browser.</source><translation>OpenWand utilise la même connexion et les mêmes réglages que votre Claude Code : les conversations de l'agent Claude peuvent donc aussi apparaître dans votre historique Claude Code. La connexion ouvre un terminal et votre navigateur.</translation></message>
+    <message><source>e.g. {example}</source><translation>p. ex. {example}</translation></message>
+    <message><source>e.g. llama3  (model pulled locally)</source><translation>p. ex. llama3 (modèle téléchargé localement)</translation></message>
+    <message><source>GitHub Models retired; choose another provider</source><translation>GitHub Models a été retiré ; choisissez un autre fournisseur</translation></message>
+    <message><source>model name for your custom endpoint</source><translation>nom du modèle pour votre point de terminaison personnalisé</translation></message>
+    <message><source>Low setup</source><translation>Configuration minimale</translation></message>
+    <message><source>Use ChatGPT OAuth for every model route, with minimal context and no API keys.</source><translation>Utilise ChatGPT OAuth pour toutes les routes de modèle, avec un contexte minimal et sans clé d’API.</translation></message>
+    <message><source>this hotkey</source><translation>ce raccourci</translation></message>
+    <message><source>Search the web and read the top results.</source><translation>Recherche sur le web et lit les premiers résultats.</translation></message>
+    <message><source>Read a web page from its address.</source><translation>Lit une page web à partir de son adresse.</translation></message>
+    <message><source>Show step-by-step help in an app you have open.</source><translation>Affiche une aide pas à pas dans une application ouverte.</translation></message>
+    <message><source>Checking the active application target...</source><translation>Vérification de l’application cible active...</translation></message>
+    <message><source>Reading a bounded snapshot from the application API...</source><translation>Lecture d’un instantané limité depuis l’API de l’application...</translation></message>
+    <message><source>Drafting the exact typed application change...</source><translation>Rédaction de la modification exacte de l’application...</translation></message>
+    <message><source>Validating the plan and target boundary...</source><translation>Validation du plan et des limites de la cible...</translation></message>
+    <message><source>Building the exact approval preview...</source><translation>Préparation de l’aperçu exact à approuver...</translation></message>
+    <message><source>Rechecking the target and applying the approved change...</source><translation>Nouvelle vérification de la cible et application de la modification approuvée...</translation></message>
+    <message><source>Verifying the application result...</source><translation>Vérification du résultat dans l’application...</translation></message>
+    <message><source>Approved application change applied and verified.</source><translation>La modification approuvée a été appliquée et vérifiée dans l’application.</translation></message>
+    <message><source>Application change cancelled; nothing was changed.</source><translation>Modification de l’application annulée ; rien n’a été modifié.</translation></message>
+    <message><source>The model is still drafting this application change; this may take a few more seconds.</source><translation>Le modèle rédige encore cette modification ; cela peut prendre encore quelques secondes.</translation></message>
+    <message><source>The application action failed; no unverified result was accepted.</source><translation>L’action de l’application a échoué ; aucun résultat non vérifié n’a été accepté.</translation></message>
+    <message><source>Calc is still starting its private action connection; OpenWand is waiting without taking focus.</source><translation>Calc démarre encore sa connexion d’actions privée ; OpenWand attend sans prendre le focus.</translation></message>
+    <message><source>The selected Calc range could not be read.</source><translation>La plage Calc sélectionnée n’a pas pu être lue.</translation></message>
+    <message><source>The model did not return the required code planning tool.</source><translation>Le modèle n’a pas renvoyé l’outil de planification de code requis.</translation></message>
+    <message><source>Reading the active saved {app} file and exact selected range...</source><translation>Lecture du fichier {app} enregistré actif et de la plage exacte sélectionnée...</translation></message>
+    <message><source>This {app} tab must be saved before OpenWand can change it safely.</source><translation>Cet onglet {app} doit être enregistré avant qu’OpenWand puisse le modifier en toute sécurité.</translation></message>
+    <message><source>{app} action applied and verified.</source><translation>Action {app} appliquée et vérifiée.</translation></message>
+    <message><source>{label} completed.</source><translation>{label} terminé.</translation></message>
+    <message><source>Language</source><translation>Langue</translation></message>
+    <message><source>Read reply aloud</source><translation>Lire la réponse à voix haute</translation></message>
+    <message><source>Use the configured TTS voice to read the reply to your next prompt.</source><translation>Utilise la voix TTS configurée pour lire la réponse à votre prochaine demande.</translation></message>
+    <message><source>Read aloud</source><translation>Lire à voix haute</translation></message>
+    <message><source>Enter a language code</source><translation>Saisissez un code de langue</translation></message>
+    <message><source>Custom language code</source><translation>Code de langue personnalisé</translation></message>
+    <message><source>This app action is not available in the current OpenWand build.</source><translation>Cette action d’application n’est pas disponible dans cette version d’OpenWand.</translation></message>
+    <message><source>OpenWand could not reach this live VS Code editor through its private API bridge.</source><translation>OpenWand n’a pas pu joindre cet éditeur VS Code ouvert via son pont d’API privée.</translation></message>
+    <message><source>Recommendation: Reopen VS Code through OpenWand control, keep the caret in that tab, and try again.</source><translation>Recommandation : rouvrez VS Code via le contrôle d’OpenWand, laissez le curseur dans cet onglet, puis réessayez.</translation></message>
+    <message><source>OpenWand could not verify the selected app action. Nothing was changed.</source><translation>OpenWand n’a pas pu vérifier l’action d’application sélectionnée. Rien n’a été modifié.</translation></message>
+    <message><source>OpenWand couldn't read any selected spreadsheet cells. Select a non-empty range and try again.</source><translation>OpenWand n’a pu lire aucune cellule sélectionnée du tableur. Sélectionnez une plage non vide, puis réessayez.</translation></message>
+    <message><source>OpenWand could not verify the selected action file. Nothing ran.</source><translation>OpenWand n’a pas pu vérifier le fichier d’action sélectionné. Rien n’a été exécuté.</translation></message>
+    <message><source>OpenWand couldn't build a safe code plan because the required tool was not returned.</source><translation>OpenWand n’a pas pu établir un plan de code sûr, car l’outil requis n’a pas été renvoyé.</translation></message>
+    <message><source>Warming up speech model - the first transcription is slower...</source><translation>Préchauffage du modèle vocal : la première transcription est plus lente...</translation></message>
+    <message><source>The virtual workspace started, but its window could not be shown.</source><translation>L’espace de travail virtuel a démarré, mais sa fenêtre n’a pas pu être affichée.</translation></message>
+    <message><source>The action finished, but OpenWand could not paste its output.</source><translation>L’action est terminée, mais OpenWand n’a pas pu coller son résultat.</translation></message>
+    <message><source>OpenWand installed its Calc action connection, but this LibreOffice process was already running before that one-time integration update. Reopen LibreOffice once to load it. After that, Calc and OpenWand can be opened in either order.</source><translation>OpenWand a installé sa connexion d’actions Calc, mais ce processus LibreOffice était déjà en cours d’exécution avant cette mise à jour d’intégration ponctuelle. Rouvrez LibreOffice une fois pour la charger. Ensuite, Calc et OpenWand pourront être ouverts dans n’importe quel ordre.</translation></message>
+    <message><source>{label} cancelled. Nothing ran.</source><translation>{label} annulé. Rien n’a été exécuté.</translation></message>
+    <message><source>OpenWand couldn't read the selected Calc cells: {error}</source><translation>OpenWand n’a pas pu lire les cellules Calc sélectionnées : {error}</translation></message>
+    <message><source>OpenWand couldn't prepare the {app} action: {error}</source><translation>OpenWand n’a pas pu préparer l’action {app} : {error}</translation></message>
+    <message><source>{app} change cancelled. Nothing was changed.</source><translation>Modification de {app} annulée. Rien n’a été modifié.</translation></message>
+    <message><source>{app} action cancelled. Nothing was changed.</source><translation>Action {app} annulée. Rien n’a été modifié.</translation></message>
+    <message><source>OpenWand couldn't read the active {app} document. Return to {app}, select some text, and try again.</source><translation>OpenWand n’a pas pu lire le document {app} actif. Revenez dans {app}, sélectionnez du texte, puis réessayez.</translation></message>
+    <message><source>OpenWand couldn't read the active {app} slide text. Select the relevant slide text and try again.</source><translation>OpenWand n’a pas pu lire le texte de la diapositive {app} active. Sélectionnez le texte de la diapositive concernée, puis réessayez.</translation></message>
+    <message><source>OpenWand couldn't read the selected {app} cells. Return to {app}, select the range, and try again.</source><translation>OpenWand n’a pas pu lire les cellules {app} sélectionnées. Revenez dans {app}, sélectionnez la plage, puis réessayez.</translation></message>
+    <message><source>Could not install addon: {error}</source><translation>Impossible d’installer l’extension : {error}</translation></message>
+    <message><source>OpenWand couldn't apply the {app} action: {error}</source><translation>OpenWand n’a pas pu appliquer l’action {app} : {error}</translation></message>
+    <message><source>OpenWand couldn't run {label}: {error}</source><translation>OpenWand n’a pas pu exécuter {label} : {error}</translation></message>
+    <message><source>{app} fix failed: {error}</source><translation>Échec de la correction {app} : {error}</translation></message>
+    <message><source>AI’s reply</source><translation>Réponse de l’IA</translation></message>
+    <message><source>AI updated the plan</source><translation>L’IA a mis à jour le plan</translation></message>
+    <message><source>Steps</source><translation>Étapes</translation></message>
+    <message><source>Close the AI’s reply</source><translation>Fermer la réponse de l’IA</translation></message>
+    <message><source>Open in chat</source><translation>Ouvrir dans le chat</translation></message>
+    <message><source>Drag to resize</source><translation>Faites glisser pour redimensionner</translation></message>
+    <message><source>new</source><translation>nouveau</translation></message>
+    <message><source>New steps from step {number}</source><translation>Nouvelles étapes à partir de l’étape {number}</translation></message>
+    <message><source>A new plan</source><translation>Un nouveau plan</translation></message>
+    <message><source>Hide steps</source><translation>Masquer les étapes</translation></message>
+    <message><source>Show steps</source><translation>Afficher les étapes</translation></message>
+    <message><source>Screen guide: couldn’t find step {number}, “{instruction}”. Please update the steps.</source><translation>Guide à l’écran : étape {number} introuvable, « {instruction} ». Mettez à jour les étapes.</translation></message>
+    <message><source>Screen guide: please make a new plan from the screen as it is now.</source><translation>Guide à l’écran : faites un nouveau plan à partir de l’écran tel qu’il est maintenant.</translation></message>
+    <message><source>Skip</source><translation>Passer</translation></message>
+    <message><source>End</source><translation>Terminer</translation></message>
+    <message><source>Asking AI in {seconds} s</source><translation>Question à l’IA dans {seconds} s</translation></message>
+    <message><source>Asking AI…</source><translation>Question à l’IA…</translation></message>
+    <message><source>Press Retry to ask AI again.</source><translation>Appuyez sur Réessayer pour reposer la question à l’IA.</translation></message>
+    <message><source>Another window may be covering it.</source><translation>Une autre fenêtre le masque peut-être.</translation></message>
     <message><source>Looking for the next step…</source><translation>Recherche de l'étape suivante…</translation></message>
     <message><source>OpenWand couldn’t read this window.</source><translation>OpenWand n'a pas pu lire cette fenêtre.</translation></message>
     <message><source>Windows couldn’t read text in this window.</source><translation>Windows n'a pas pu lire le texte de cette fenêtre.</translation></message>
@@ -6829,12 +6914,12 @@ OpenWand se fermera pour terminer la réinitialisation. Rouvrez-le ensuite pour 
     <message><source>OpenWand wants to guide you in this app</source><translation>OpenWand souhaite vous guider dans cette application</translation></message>
     <message><source>See your {app} window while the guide is open</source><translation>Voir votre fenêtre {app} tant que le guide est ouvert</translation></message>
     <message><source>See this app's window while the guide is open</source><translation>Voir la fenêtre de cette application tant que le guide est ouvert</translation></message>
-    <message><source>OpenWand reads the window's text on this computer to find each button, and you do every click. If it can't find a button, it may send that text (never the picture) to your AI model.</source><translation>OpenWand lit le texte de la fenêtre sur cet ordinateur pour trouver chaque bouton, et c'est vous qui faites chaque clic. S'il ne trouve pas un bouton, il peut envoyer ce texte (jamais l'image) à votre modèle d'IA.</translation></message>
+    <message><source>OpenWand reads the window's text on this computer to find each button, and you do every click. If it can't find a button, it sends that text (never the picture) to your AI model in this chat, and it stays in the chat's history.</source><translation>OpenWand lit le texte de la fenêtre sur cet ordinateur pour trouver chaque bouton, et vous faites chaque clic. S’il ne trouve pas un bouton, il envoie ce texte (jamais l’image) à votre modèle d’IA dans ce chat, et il reste dans l’historique du chat.</translation></message>
     <message><source>Don't allow</source><translation>Ne pas autoriser</translation></message>
     <message><source>Allow this time</source><translation>Autoriser cette fois</translation></message>
     <message><source>Always allow</source><translation>Toujours autoriser</translation></message>
     <message><source>Ask before a screen guide sees an app window</source><translation>Demander avant qu'un guide à l'écran voie la fenêtre d'une application</translation></message>
-    <message><source>Before a screen guide starts, ask to see that app's window. OpenWand reads the window's text on this computer and may send that text, never the picture, to your AI model. Choosing Always allow in that prompt turns this off.</source><translation>Avant le début d'un guide à l'écran, demande l'autorisation de voir la fenêtre de cette application. OpenWand lit le texte de la fenêtre sur cet ordinateur et peut envoyer ce texte, jamais l'image, à votre modèle d'IA. Choisir Toujours autoriser dans cette invite désactive cette option.</translation></message>
+    <message><source>Before a screen guide starts, ask to see that app's window. OpenWand reads the window's text on this computer and may send that text, never the picture, to your AI model. Choosing Always allow in that prompt stops asking for that app only. To be asked about every app again, turn this off, save, and turn it back on.</source><translation>Avant le début d'un guide à l'écran, demande l'autorisation de voir la fenêtre de cette application. OpenWand lit le texte de la fenêtre sur cet ordinateur et peut envoyer ce texte, jamais l'image, à votre modèle d'IA. Choisir Toujours autoriser dans cette invite arrête la demande pour cette application seulement. Pour être de nouveau interrogé pour toutes, désactivez cette option, enregistrez, puis réactivez-la.</translation></message>
     <message><source>Paused. Go back to {app} to continue.</source><translation>En pause. Revenez dans {app} pour continuer.</translation></message>
     <message><source>Click the {app} window or its taskbar button to start.</source><translation>Cliquez sur la fenêtre {app} ou sur son bouton dans la barre des tâches pour commencer.</translation></message>
     <message><source>Click this app's window or its taskbar button to start.</source><translation>Cliquez sur la fenêtre de cette application ou sur son bouton dans la barre des tâches pour commencer.</translation></message>

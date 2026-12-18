@@ -2678,7 +2678,7 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>Tools with &lt;b&gt;no keywords&lt;/b&gt; are always sent to the model.&lt;br&gt;Tools with keywords are only sent when the prompt contains at least one.&lt;br&gt;Separate multiple keywords with commas.</source>
-      <translation>沒有&lt;b&gt;关键词&lt;/b&gt;的工具会始终发送给模型。&lt;br&gt;有关键词的工具只会在提示词包含至少一个关键词时发送。&lt;br&gt;多个关键词请用逗号分隔。</translation>
+      <translation>没有&lt;b&gt;关键词&lt;/b&gt;的工具会始终发送给模型。&lt;br&gt;有关键词的工具只会在提示词包含至少一个关键词时发送。&lt;br&gt;多个关键词请用逗号分隔。</translation>
     </message>
     <message>
       <source>Tools: </source>
@@ -3258,7 +3258,7 @@ Continue?</source>
 采样率：{sample_rate} Hz
 音量：{volume}
 
-在 Windows 上，如果测试 TTS 报告 phoneme/espeak 错误，Kokoro 可能还需要单独安装 eSpeak NG。
+如果测试 TTS 报告音素/espeak 错误，Kokoro 可能还需要单独安装 eSpeak NG（Windows：安装 eSpeak NG；macOS：brew install espeak-ng；Linux：apt install espeak-ng）。
 
 继续？</translation>
     </message>
@@ -3548,7 +3548,7 @@ Continue?</source>
 采样率：{sample_rate} Hz
 音量：{volume}
 
-在 Windows 上，如果 Test TTS 报告音素/espeak 错误，Kokoro 可能还需要单独安装 eSpeak NG。
+如果测试 TTS 报告音素/espeak 错误，Kokoro 可能还需要单独安装 eSpeak NG（Windows：安装 eSpeak NG；macOS：brew install espeak-ng；Linux：apt install espeak-ng）。
 
 继续？</translation>
     </message>
@@ -5249,7 +5249,7 @@ Continue?</source>
 采样率：{sample_rate} Hz
 音量：{volume}
 
-在 Windows 上，如果 Test TTS 报告音素/espeak 错误，Kokoro 可能还需要单独安装 eSpeak NG。
+如果测试 TTS 报告音素/espeak 错误，Kokoro 可能还需要单独安装 eSpeak NG（Windows：安装 eSpeak NG；macOS：brew install espeak-ng；Linux：apt install espeak-ng）。
 
 是否继续？</translation>
     </message>
@@ -6812,6 +6812,91 @@ OpenWand 将关闭以完成重置。之后重新打开即可从全新状态开�
 {path}</translation></message>
     <message><source>OpenWand screen guide</source><translation>OpenWand 屏幕引导</translation></message>
     <message><source>Cancel screen guide</source><translation>取消屏幕引导</translation></message>
+    <message><source>Skip this step</source><translation>跳过此步骤</translation></message>
+    <message><source>Show all steps</source><translation>显示所有步骤</translation></message>
+    <message><source>Next step</source><translation>下一步</translation></message>
+    <message><source>Replan</source><translation>重新规划</translation></message>
+    <message><source>Ask AI for a new plan from the screen as it is now</source><translation>请 AI 根据目前的画面重新规划</translation></message>
+    <message><source>Asking AI for a new plan…</source><translation>正在请 AI 重新规划…</translation></message>
+    <message><source>AI couldn’t make a new plan.</source><translation>AI 无法重新规划。</translation></message>
+    <message><source>OpenWand uses the same sign-in and settings as your Codex CLI, so ChatGPT agent conversations can also appear in your Codex history. Sign-in opens a terminal and your browser.</source><translation>OpenWand 使用与 Codex CLI 相同的登录和设置，所以 ChatGPT 代理的对话也可能出现在你的 Codex 历史记录中。登录会打开终端和浏览器。</translation></message>
+    <message><source>OpenWand uses the same sign-in and settings as your Claude Code, so Claude Agent conversations can also appear in your Claude Code history. Sign-in opens a terminal and your browser.</source><translation>OpenWand 使用与 Claude Code 相同的登录和设置，所以 Claude 代理的对话也可能出现在你的 Claude Code 历史记录中。登录会打开终端和浏览器。</translation></message>
+    <message><source>e.g. {example}</source><translation>例如 {example}</translation></message>
+    <message><source>e.g. llama3  (model pulled locally)</source><translation>例如 llama3（已在本机拉取的模型）</translation></message>
+    <message><source>GitHub Models retired; choose another provider</source><translation>GitHub Models 已停用，请选择其他提供商</translation></message>
+    <message><source>model name for your custom endpoint</source><translation>你的自定义端点使用的模型名称</translation></message>
+    <message><source>Low setup</source><translation>简易设置</translation></message>
+    <message><source>Use ChatGPT OAuth for every model route, with minimal context and no API keys.</source><translation>所有模型路由都使用 ChatGPT OAuth，只附带最少的上下文，不需要 API 密钥。</translation></message>
+    <message><source>this hotkey</source><translation>此快捷键</translation></message>
+    <message><source>Search the web and read the top results.</source><translation>搜索网络并读取排在前面的结果。</translation></message>
+    <message><source>Read a web page from its address.</source><translation>根据网址读取网页。</translation></message>
+    <message><source>Show step-by-step help in an app you have open.</source><translation>在你打开的应用中逐步指引。</translation></message>
+    <message><source>Checking the active application target...</source><translation>正在检查当前的目标应用...</translation></message>
+    <message><source>Reading a bounded snapshot from the application API...</source><translation>正在通过应用 API 读取有限范围的快照...</translation></message>
+    <message><source>Drafting the exact typed application change...</source><translation>正在起草具体的应用更改...</translation></message>
+    <message><source>Validating the plan and target boundary...</source><translation>正在验证计划和目标范围...</translation></message>
+    <message><source>Building the exact approval preview...</source><translation>正在生成待批准的预览...</translation></message>
+    <message><source>Rechecking the target and applying the approved change...</source><translation>正在重新检查目标并套用已批准的更改...</translation></message>
+    <message><source>Verifying the application result...</source><translation>正在验证应用中的结果...</translation></message>
+    <message><source>Approved application change applied and verified.</source><translation>已套用并验证批准的应用更改。</translation></message>
+    <message><source>Application change cancelled; nothing was changed.</source><translation>已取消应用更改；未做任何更改。</translation></message>
+    <message><source>The model is still drafting this application change; this may take a few more seconds.</source><translation>模型仍在起草这项应用更改，可能还需要几秒钟。</translation></message>
+    <message><source>The application action failed; no unverified result was accepted.</source><translation>应用操作失败；未接受任何未经验证的结果。</translation></message>
+    <message><source>Calc is still starting its private action connection; OpenWand is waiting without taking focus.</source><translation>Calc 仍在启动它的私有操作连接；OpenWand 正在等待，不会抢走焦点。</translation></message>
+    <message><source>The selected Calc range could not be read.</source><translation>无法读取所选的 Calc 范围。</translation></message>
+    <message><source>The model did not return the required code planning tool.</source><translation>模型没有返回所需的代码规划工具。</translation></message>
+    <message><source>Reading the active saved {app} file and exact selected range...</source><translation>正在读取当前已保存的 {app} 文件和所选的确切范围...</translation></message>
+    <message><source>This {app} tab must be saved before OpenWand can change it safely.</source><translation>必须先保存这个 {app} 标签页，OpenWand 才能安全地更改它。</translation></message>
+    <message><source>{app} action applied and verified.</source><translation>已套用并验证 {app} 操作。</translation></message>
+    <message><source>{label} completed.</source><translation>{label} 已完成。</translation></message>
+    <message><source>Language</source><translation>语言</translation></message>
+    <message><source>Read reply aloud</source><translation>朗读回复</translation></message>
+    <message><source>Use the configured TTS voice to read the reply to your next prompt.</source><translation>使用已设置的 TTS 语音朗读你下一次提问的回复。</translation></message>
+    <message><source>Read aloud</source><translation>朗读</translation></message>
+    <message><source>Enter a language code</source><translation>输入语言代码</translation></message>
+    <message><source>Custom language code</source><translation>自定义语言代码</translation></message>
+    <message><source>This app action is not available in the current OpenWand build.</source><translation>当前版本的 OpenWand 不支持此应用操作。</translation></message>
+    <message><source>OpenWand could not reach this live VS Code editor through its private API bridge.</source><translation>OpenWand 无法通过私有 API 桥接连接到这个正在运行的 VS Code 编辑器。</translation></message>
+    <message><source>Recommendation: Reopen VS Code through OpenWand control, keep the caret in that tab, and try again.</source><translation>建议：通过 OpenWand 控制重新打开 VS Code，将光标留在该标签页中，然后重试。</translation></message>
+    <message><source>OpenWand could not verify the selected app action. Nothing was changed.</source><translation>OpenWand 无法验证所选的应用操作。未做任何更改。</translation></message>
+    <message><source>OpenWand couldn't read any selected spreadsheet cells. Select a non-empty range and try again.</source><translation>OpenWand 读取不到任何已选的电子表格单元格。请选择一个非空范围后重试。</translation></message>
+    <message><source>OpenWand could not verify the selected action file. Nothing ran.</source><translation>OpenWand 无法验证所选的操作文件。未运行任何内容。</translation></message>
+    <message><source>OpenWand couldn't build a safe code plan because the required tool was not returned.</source><translation>模型没有返回所需的工具，OpenWand 无法生成安全的代码计划。</translation></message>
+    <message><source>Warming up speech model - the first transcription is slower...</source><translation>正在预热语音模型，第一次转写会比较慢...</translation></message>
+    <message><source>The virtual workspace started, but its window could not be shown.</source><translation>虚拟工作区已启动，但无法显示它的窗口。</translation></message>
+    <message><source>The action finished, but OpenWand could not paste its output.</source><translation>操作已完成，但 OpenWand 无法粘贴它的输出。</translation></message>
+    <message><source>OpenWand installed its Calc action connection, but this LibreOffice process was already running before that one-time integration update. Reopen LibreOffice once to load it. After that, Calc and OpenWand can be opened in either order.</source><translation>OpenWand 已安装 Calc 操作连接，但这个 LibreOffice 进程在那次一次性集成更新之前就已在运行。请重新打开 LibreOffice 一次以加载它。之后，Calc 和 OpenWand 可以按任意顺序打开。</translation></message>
+    <message><source>{label} cancelled. Nothing ran.</source><translation>已取消 {label}。未运行任何内容。</translation></message>
+    <message><source>OpenWand couldn't read the selected Calc cells: {error}</source><translation>OpenWand 无法读取所选的 Calc 单元格：{error}</translation></message>
+    <message><source>OpenWand couldn't prepare the {app} action: {error}</source><translation>OpenWand 无法准备 {app} 操作：{error}</translation></message>
+    <message><source>{app} change cancelled. Nothing was changed.</source><translation>已取消 {app} 的更改。未做任何更改。</translation></message>
+    <message><source>{app} action cancelled. Nothing was changed.</source><translation>已取消 {app} 操作。未做任何更改。</translation></message>
+    <message><source>OpenWand couldn't read the active {app} document. Return to {app}, select some text, and try again.</source><translation>OpenWand 无法读取当前的 {app} 文档。请回到 {app}，选择一些文字后重试。</translation></message>
+    <message><source>OpenWand couldn't read the active {app} slide text. Select the relevant slide text and try again.</source><translation>OpenWand 无法读取当前 {app} 幻灯片的文字。请选择相关的幻灯片文字后重试。</translation></message>
+    <message><source>OpenWand couldn't read the selected {app} cells. Return to {app}, select the range, and try again.</source><translation>OpenWand 无法读取所选的 {app} 单元格。请回到 {app}，选择范围后重试。</translation></message>
+    <message><source>Could not install addon: {error}</source><translation>无法安装插件：{error}</translation></message>
+    <message><source>OpenWand couldn't apply the {app} action: {error}</source><translation>OpenWand 无法执行 {app} 操作：{error}</translation></message>
+    <message><source>OpenWand couldn't run {label}: {error}</source><translation>OpenWand 无法运行 {label}：{error}</translation></message>
+    <message><source>{app} fix failed: {error}</source><translation>{app} 修复失败：{error}</translation></message>
+    <message><source>AI’s reply</source><translation>AI 的回复</translation></message>
+    <message><source>AI updated the plan</source><translation>AI 更新了计划</translation></message>
+    <message><source>Steps</source><translation>步骤</translation></message>
+    <message><source>Close the AI’s reply</source><translation>关闭 AI 的回复</translation></message>
+    <message><source>Open in chat</source><translation>在聊天中查看</translation></message>
+    <message><source>Drag to resize</source><translation>拖动以调整大小</translation></message>
+    <message><source>new</source><translation>新</translation></message>
+    <message><source>New steps from step {number}</source><translation>第 {number} 步起是新步骤</translation></message>
+    <message><source>A new plan</source><translation>新的计划</translation></message>
+    <message><source>Hide steps</source><translation>收起步骤</translation></message>
+    <message><source>Show steps</source><translation>显示步骤</translation></message>
+    <message><source>Screen guide: couldn’t find step {number}, “{instruction}”. Please update the steps.</source><translation>屏幕引导：找不到第 {number} 步“{instruction}”。请更新步骤。</translation></message>
+    <message><source>Screen guide: please make a new plan from the screen as it is now.</source><translation>屏幕引导：请根据当前画面重新规划。</translation></message>
+    <message><source>Skip</source><translation>跳过</translation></message>
+    <message><source>End</source><translation>结束</translation></message>
+    <message><source>Asking AI in {seconds} s</source><translation>{seconds} 秒后询问 AI</translation></message>
+    <message><source>Asking AI…</source><translation>正在询问 AI…</translation></message>
+    <message><source>Press Retry to ask AI again.</source><translation>按“重试”再询问 AI。</translation></message>
+    <message><source>Another window may be covering it.</source><translation>可能有其他窗口遮住了它。</translation></message>
     <message><source>Looking for the next step…</source><translation>正在查找下一步…</translation></message>
     <message><source>OpenWand couldn’t read this window.</source><translation>OpenWand 无法读取此窗口。</translation></message>
     <message><source>Windows couldn’t read text in this window.</source><translation>Windows 无法读取此窗口中的文字。</translation></message>
@@ -6829,12 +6914,12 @@ OpenWand 将关闭以完成重置。之后重新打开即可从全新状态开�
     <message><source>OpenWand wants to guide you in this app</source><translation>OpenWand 想在此应用中引导你</translation></message>
     <message><source>See your {app} window while the guide is open</source><translation>在引导打开期间查看你的 {app} 窗口</translation></message>
     <message><source>See this app's window while the guide is open</source><translation>在引导打开期间查看此应用的窗口</translation></message>
-    <message><source>OpenWand reads the window's text on this computer to find each button, and you do every click. If it can't find a button, it may send that text (never the picture) to your AI model.</source><translation>OpenWand 在这台电脑上读取窗口中的文字来找到每个按钮，每次点击都由你完成。如果找不到某个按钮，它可能会把这些文字（绝不包括画面）发送给你的 AI 模型。</translation></message>
+    <message><source>OpenWand reads the window's text on this computer to find each button, and you do every click. If it can't find a button, it sends that text (never the picture) to your AI model in this chat, and it stays in the chat's history.</source><translation>OpenWand 会在这台电脑上读取窗口的文字来找每个按钮，每一下都由你自己点。找不到按钮时，它会在这个聊天里把那些文字（绝不包括画面）发送给你的 AI 模型，这些文字会留在聊天记录中。</translation></message>
     <message><source>Don't allow</source><translation>不允许</translation></message>
     <message><source>Allow this time</source><translation>本次允许</translation></message>
     <message><source>Always allow</source><translation>始终允许</translation></message>
     <message><source>Ask before a screen guide sees an app window</source><translation>在屏幕引导查看应用窗口前询问</translation></message>
-    <message><source>Before a screen guide starts, ask to see that app's window. OpenWand reads the window's text on this computer and may send that text, never the picture, to your AI model. Choosing Always allow in that prompt turns this off.</source><translation>屏幕引导开始前，先请求查看该应用窗口的权限。OpenWand 在这台电脑上读取窗口中的文字，并可能把这些文字（绝不包括画面）发送给你的 AI 模型。在该提示中选择“始终允许”会关闭此选项。</translation></message>
+    <message><source>Before a screen guide starts, ask to see that app's window. OpenWand reads the window's text on this computer and may send that text, never the picture, to your AI model. Choosing Always allow in that prompt stops asking for that app only. To be asked about every app again, turn this off, save, and turn it back on.</source><translation>屏幕引导开始前，先请求查看该应用窗口的权限。OpenWand 在这台电脑上读取窗口中的文字，并可能把这些文字（绝不包括画面）发送给你的 AI 模型。在该提示中选择“始终允许”只会对该应用停止询问。若要重新对所有应用询问，请关闭此选项、保存，然后再打开。</translation></message>
     <message><source>Paused. Go back to {app} to continue.</source><translation>已暂停。返回 {app} 以继续。</translation></message>
     <message><source>Click the {app} window or its taskbar button to start.</source><translation>点击 {app} 窗口或它在任务栏上的按钮即可开始。</translation></message>
     <message><source>Click this app's window or its taskbar button to start.</source><translation>点击此应用的窗口或它在任务栏上的按钮即可开始。</translation></message>

@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "OpenWand";
+"NSMicrophoneUsageDescription" = "OpenWand uses the microphone for voice input when you enable speech features.";
+"NSAppleEventsUsageDescription" = "OpenWand uses automation access for app context and pasteback features.";

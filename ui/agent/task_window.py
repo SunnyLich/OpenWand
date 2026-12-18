@@ -647,11 +647,11 @@ class AgentTaskDialog(QDialog):
         self.model_edit = self._model_combo()
         self.provider_combo.currentIndexChanged.connect(lambda _: self._refresh_task_model_combo())
         self.provider_combo.currentTextChanged.connect(lambda _: self._refresh_task_model_combo())
-        copy_app_btn = QPushButton("Copy from app")
+        copy_app_btn = QPushButton(t("Copy from app"))
         copy_app_btn.setToolTip(
             "Fill the provider, model, and fallback models from the app's current LLM settings."
         )
-        copy_app_btn.setFixedWidth(self._ROW_BTN_WIDTH)
+        copy_app_btn.setFixedWidth(self._row_button_width())
         copy_app_btn.clicked.connect(self._copy_model_from_app)
         model_row.addWidget(self.provider_combo, stretch=1)
         model_row.addWidget(self.model_edit, stretch=2)
@@ -681,6 +681,11 @@ class AgentTaskDialog(QDialog):
     # Shared width for the trailing button so the Model and Fallback Model rows
     # line up column-for-column ("Copy from app" / "Remove").
     _ROW_BTN_WIDTH = 110
+
+    def _row_button_width(self) -> int:
+        """At least 110 px, wider when a translation of either button needs it."""
+        widths = [QPushButton(t(text)).sizeHint().width() for text in ("Copy from app", "Remove")]
+        return max(self._ROW_BTN_WIDTH, *widths)
 
     def _fallback_section(self) -> QWidget:
         """Ordered fallback models tried when the primary model fails.
@@ -737,8 +742,8 @@ class AgentTaskDialog(QDialog):
             lambda _, pc=provider_combo, mc=model_edit: self._refresh_model_combo_for_provider(mc, _combo_value(pc))
         )
 
-        remove_btn = QPushButton("Remove")
-        remove_btn.setFixedWidth(self._ROW_BTN_WIDTH)
+        remove_btn = QPushButton(t("Remove"))
+        remove_btn.setFixedWidth(self._row_button_width())
         h.addWidget(provider_combo, 1)
         h.addWidget(model_edit, 2)
         h.addWidget(remove_btn)
@@ -801,7 +806,7 @@ class AgentTaskDialog(QDialog):
         combo.setProperty("openwandAgentProvider", provider)
         combo.blockSignals(False)
         if combo.lineEdit() is not None:
-            combo.lineEdit().setPlaceholderText(_model_hint(provider) if provider else "model name")
+            combo.lineEdit().setPlaceholderText(_model_hint(provider) if provider else t("model name"))
 
     def _refresh_task_model_combo(self) -> None:
         """Refresh the primary model combo for the selected primary provider."""

@@ -22,9 +22,12 @@ from core.actions.telemetry import ActionTrace
 from core.attachment_source import DOCUMENT_SUFFIXES
 from core.screen_guide import APP_NOT_FOUND as SCREEN_GUIDE_APP_NOT_FOUND
 from core.screen_guide import CANCELLED as SCREEN_GUIDE_CANCELLED
+from core.screen_guide import ENDED as SCREEN_GUIDE_ENDED
+from core.screen_guide import REPLACED as SCREEN_GUIDE_REPLACED
 from core.screen_guide import STARTED as SCREEN_GUIDE_STARTED
 from core.screen_guide import TOOL_NAME as SCREEN_GUIDE_TOOL
 from core.screen_guide import UNAVAILABLE as SCREEN_GUIDE_UNAVAILABLE
+from core.screen_guide import UPDATED as SCREEN_GUIDE_UPDATED
 from core.screen_guide import read_app as read_screen_guide_app
 from core.system.env_utils import mcp_server_id_from_tool, mcp_server_override_key
 from runtime.supervisor import flow_context, flow_estimates, flow_utils, tool_inventory, tool_modes
@@ -351,6 +354,9 @@ class FlowController:
         self._lock = threading.RLock()
         self._pending: PendingInvocation | None = None
         self._screen_guide_turn = 0
+        # The AI's reply to each guide's question, by guide session, for the guide to show.
+        self._screen_guide_replies: dict[str, str] = {}
+        # The chat the running guide came from, and what the user asked there.
         self._rewrite_annotations: dict[str, RewriteAnnotationRequest] = {}
         self._rewrite_app_sessions: dict[str, dict[str, Any]] = {}
         self._rewrite_anchor_refreshing: set[str] = set()
@@ -431,8 +437,6 @@ class FlowController:
         self.ui.on_event("ui.context.dropped", self._on_context_dropped)
         self.ui.on_event("ui.context.remove", self._on_context_remove)
         self.ui.on_event("ui.chat.request", self._on_chat_request)
-        self.ui.on_event("ui.screen_guide.scan", self._on_screen_guide_scan)
-        self.ui.on_event("ui.screen_guide.cancel", self._on_screen_guide_cancel)
         self.ui.on_event("ui.chat.context_preview", self._on_chat_context_preview)
         self.ui.on_event("ui.chat.message_actions.requested", self._on_chat_message_actions_requested)
         self.ui.on_event("ui.chat.message_action.requested", self._on_chat_message_action_requested)
@@ -810,7 +814,19 @@ class FlowController:
 
     def _on_chat_request(self, data: dict[str, Any], _req_id: Any = None) -> None:
         """Handle chat request events."""
-        self._schedule(self.chat_request, data or {})
+        self._schedule(self._chat_request_for_guide, data or {})
+
+    def _chat_request_for_guide(self, data: dict[str, Any]) -> None:
+        """Run a chat turn; when a screen guide asked it, tell the guide the reply has ended."""
+        try:
+            self.chat_request(data)
+        finally:
+            ask = data.get("screen_guide_ask")
+            if isinstance(ask, dict):
+                # The guide shows the AI's reply; if the AI sent no steps, it carries on without them.
+                session = str(ask.get("session") or "")
+                reply = self._screen_guide_replies.pop(session, "")
+                self._fire(self.ui, "ui.screen_guide.ask_done", {"session": session, "reply": reply})
 
     def _on_chat_context_preview(self, data: dict[str, Any], _req_id: Any = None) -> None:
         """Handle chat context preview events."""
@@ -5605,6 +5621,9 @@ class FlowController:
         user_text = self._latest_message_text(messages, role="user")
         user_annotations = self._chat_text_annotations(user_text, role="user")
         preview_seen = False
+        # Set when the running screen guide asked this turn: the AI's guide tool call
+        # then updates that guide's steps instead of starting another guide.
+        guide_ask = data.get("screen_guide_ask") if isinstance(data.get("screen_guide_ask"), dict) else None
 
         def on_event(event: str, payload: Any, _req_id: Any = None) -> None:
             """Handle event events."""
@@ -5614,7 +5633,13 @@ class FlowController:
                 self._handle_model_tool_ui_request(
                     payload, guide_turn=guide_turn, guide_hwnd=guide_hwnd,
                     still_current=lambda: not cancelled(),
+                    conversation_id=str(data.get("conversation_id") or ""),
+                    update_guide=guide_ask is not None,
                 )
+                return
+            if event == "privacy.review.request" and guide_ask is not None:
+                # The guide is over the app: it makes way for the review, and Cancel ends it.
+                self._handle_privacy_review_request(payload, guide=True)
                 return
             if cancelled():
                 return
@@ -5784,6 +5809,8 @@ class FlowController:
                     )
             if cancelled():
                 return
+            if guide_ask is not None:
+                self._screen_guide_replies[str(guide_ask.get("session") or "")] = text
             self._safe_call(
                 self.ui,
                 "ui.chat.done",
@@ -6172,6 +6199,8 @@ class FlowController:
             self.native, "native.screen_guide.target", {"window_id": int(hwnd or 0)}, timeout=2.0,
         )
         found = int(target.get("window_id") or 0) if isinstance(target, dict) else 0
+        # Remembered so "Always allow" can be kept for this program alone.
+        self._screen_guide_default_program = (found, str(target.get("process_name") or "") if found else "")
         if found:
             log.info(
                 "screen guide default app: %r (%s)",
@@ -6181,44 +6210,6 @@ class FlowController:
             log.info("screen guide has no default app; the model can still name one (reply=%r)", target)
         return turn, found
 
-    def _on_screen_guide_scan(self, data: dict[str, Any], _req_id: Any = None) -> None:
-        self._schedule(self._resolve_screen_guide, data)
-
-    def _on_screen_guide_cancel(self, data: dict[str, Any], _req_id: Any = None) -> None:
-        if data.get("target") is not None:
-            self._fire(self.brain, "brain.cancel", {"target": data["target"]})
-
-    def _resolve_screen_guide(self, data: dict[str, Any]) -> None:
-        token = str(data.get("token") or "")
-        if not token:
-            return
-
-        def started(request_id: Any) -> None:
-            tracked = self._safe_call(
-                self.ui, "ui.screen_guide.track", {"token": token, "request_id": request_id}, timeout=3.0,
-            ) or {}
-            if not tracked.get("current"):
-                self._fire(self.brain, "brain.cancel", {"target": request_id})
-
-        def on_event(event: str, payload: Any, _req_id: Any) -> None:
-            if event == "privacy.review.request":
-                self._handle_privacy_review_request(payload, guide_token=token)
-
-        params = {key: data[key] for key in ("steps", "rows", "step", "session", "returning", "dialog")}
-        if isinstance(data.get("previous"), list):
-            params["previous"] = data["previous"]
-        try:
-            result = self._brain_call_with_events(
-                "brain.screen_guide.resolve", params,
-                timeout=620.0, on_event=on_event, on_started=started,
-            )
-        except Exception:
-            log.debug("Screen guide resolution ended before returning a control")
-            result = {}
-        self._fire(self.ui, "ui.screen_guide.result", {
-            "token": token, "result": result if isinstance(result, dict) else {},
-        })
-
     def _start_screen_guide(
         self,
         request: dict[str, Any],
@@ -6226,6 +6217,7 @@ class FlowController:
         guide_turn: int,
         guide_hwnd: int,
         still_current: Callable[[], bool],
+        conversation_id: str = "",
     ) -> dict[str, Any]:
         """Find the app, show the warning when it is on, start the guide, and report what happened.
 
@@ -6241,10 +6233,13 @@ class FlowController:
             return same_turn and still_current()
 
         if not current():
-            # A newer turn or a stopped reply replaced this one.
-            return {"status": SCREEN_GUIDE_CANCELLED}
+            # A newer turn or a stopped reply replaced this one: the user did not cancel a guide.
+            return {"status": SCREEN_GUIDE_REPLACED}
         app = read_screen_guide_app(request.get("app"))
         hwnd = int(guide_hwnd or 0)
+        known_hwnd, program = getattr(self, "_screen_guide_default_program", (0, ""))
+        if known_hwnd != hwnd:
+            program = ""
         if app or not hwnd:
             found = self._safe_call(self.native, "native.screen_guide.find_app", {"name": app}, timeout=5.0)
             found = found if isinstance(found, dict) else {}
@@ -6256,25 +6251,38 @@ class FlowController:
                     "open_apps": [str(name) for name in (found.get("open_apps") or []) if str(name)],
                 }
             log.info("screen guide app: %r (%s)", found.get("title"), found.get("process_name"))
-        warn = bool(getattr(config, "SCREEN_GUIDE_WARNING", True))
+            program = str(found.get("process_name") or "")
+        warn = config.screen_guide_asks(program)
         result = self._safe_call(
             self.ui,
             "ui.screen_guide.start",
-            {"hwnd": hwnd, "steps": request.get("steps"), "warn": warn},
+            # The guide asks the AI in this chat when it can't find a step.
+            {"hwnd": hwnd, "steps": request.get("steps"), "warn": warn, "conversation_id": conversation_id},
+            # Longer than the prompt stays open (it closes itself, see ask_to_start),
+            # so the answer always comes from the prompt and never from this wait.
             timeout=600.0,
         )
         result = result if isinstance(result, dict) else {}
         if result.get("never_again"):
-            # "Always allow" continues now and turns the permission prompt off.
-            config.set_screen_guide_warning(False)
+            # "Always allow" continues now and stops the prompt for this program only:
+            # the prompt named one app, so the choice covers that app and no other.
+            config.allow_screen_guide_app(program)
         status = str(result.get("status") or "")
         if status not in {SCREEN_GUIDE_STARTED, SCREEN_GUIDE_CANCELLED}:
             status = SCREEN_GUIDE_UNAVAILABLE
         if status == SCREEN_GUIDE_STARTED and not current():
             # The reply was stopped or replaced while the warning was open.
             self._fire(self.ui, "ui.screen_guide.stop")
-            status = SCREEN_GUIDE_CANCELLED
+            status = SCREEN_GUIDE_REPLACED
         return {"status": status}
+
+    def _update_screen_guide(self, request: dict[str, Any], *, still_current: Callable[[], bool]) -> dict[str, Any]:
+        """Give the running guide the steps the AI sent when the guide asked it in the chat."""
+        if not still_current():
+            return {"status": SCREEN_GUIDE_REPLACED}
+        result = self._safe_call(self.ui, "ui.screen_guide.update", {"steps": request.get("steps")}, timeout=10.0)
+        status = str(result.get("status") or "") if isinstance(result, dict) else ""
+        return {"status": status if status in {SCREEN_GUIDE_UPDATED, SCREEN_GUIDE_ENDED} else SCREEN_GUIDE_ENDED}
 
     def _handle_model_tool_ui_request(
         self,
@@ -6283,17 +6291,26 @@ class FlowController:
         guide_turn: int = 0,
         guide_hwnd: int = 0,
         still_current: Callable[[], bool] | None = None,
+        conversation_id: str = "",
+        update_guide: bool = False,
     ) -> None:
-        """Apply a bounded UI request emitted by a successfully executed model tool."""
+        """Apply a bounded UI request emitted by a successfully executed model tool.
+
+        ``conversation_id`` is the chat a guide comes from. ``update_guide`` means the
+        running guide asked this turn, so a guide call gives it new steps.
+        """
         request = payload if isinstance(payload, dict) else {}
         if request.get("action") == SCREEN_GUIDE_TOOL:
             # The brain's tool call waits for this answer, so always send one.
             response: dict[str, Any] = {"status": SCREEN_GUIDE_UNAVAILABLE}
             try:
-                response = self._start_screen_guide(
-                    request, guide_turn=guide_turn, guide_hwnd=guide_hwnd,
-                    still_current=still_current or (lambda: True),
-                )
+                if update_guide:
+                    response = self._update_screen_guide(request, still_current=still_current or (lambda: True))
+                else:
+                    response = self._start_screen_guide(
+                        request, guide_turn=guide_turn, guide_hwnd=guide_hwnd,
+                        still_current=still_current or (lambda: True), conversation_id=conversation_id,
+                    )
             except Exception:
                 log.exception("Screen guide could not start")
             finally:
@@ -6960,6 +6977,8 @@ class FlowController:
                 self._handle_model_tool_ui_request(
                     payload, guide_turn=guide_turn, guide_hwnd=guide_hwnd,
                     still_current=lambda: self._is_current(gen) and not self._reply_bubble_cancelled(gen),
+                    # The prompt is shown in a chat conversation; its id is set before the model runs.
+                    conversation_id=str(params.get("privacy_session_id") or ""),
                 )
                 return
             if not self._is_current(gen) or self._reply_bubble_cancelled(gen):
@@ -8034,7 +8053,7 @@ class FlowController:
             response_params,
         )
 
-    def _handle_privacy_review_request(self, payload: Any, *, guide_token: str = "") -> None:
+    def _handle_privacy_review_request(self, payload: Any, *, guide: bool = False) -> None:
         """Show the pre-send privacy sheet and resolve the blocked brain request."""
         if not isinstance(payload, dict):
             return
@@ -8043,8 +8062,8 @@ class FlowController:
             return
         result = self._safe_call(
             self.ui,
-            "ui.screen_guide.review" if guide_token else "ui.privacy.review.request",
-            {**payload, "token": guide_token} if guide_token else payload,
+            "ui.screen_guide.review" if guide else "ui.privacy.review.request",
+            payload,
             timeout=600.0,
         ) or {}
         decision = str(result.get("decision") or "").strip().lower() if isinstance(result, dict) else ""

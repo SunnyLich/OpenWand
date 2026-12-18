@@ -465,7 +465,7 @@ class _Client:
         if str(params.get("tool") or "") != screen_guide.TOOL_NAME or callback is None:
             outcome: dict[str, Any] = {"status": "unavailable", "message": "This tool isn't available in this turn."}
         elif (request := screen_guide.guide_request(arguments if isinstance(arguments, dict) else {})) is None:
-            outcome = {"status": "invalid_plan", "message": "Provide short steps with likely UI labels."}
+            outcome = screen_guide.invalid_plan(arguments if isinstance(arguments, dict) else {})
         else:
             emit(self.on_event, "progress", "ChatGPT asked for a screen guide")
             try:

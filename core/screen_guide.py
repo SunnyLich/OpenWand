@@ -1,13 +1,19 @@
 """Shared plan validation and label matching for the screen guide."""
 from __future__ import annotations
 
+import functools
 import json
+import re
+import sys
 import unicodedata
+from collections.abc import Sequence
 from typing import TypedDict
 
 TOOL_NAME = "show_screen_guide"
 MAX_STEPS = 8
 MAX_LABELS = 5
+MAX_INSTRUCTION = 120
+MAX_LABEL = 60
 MAX_ROWS = 240
 
 # What the guide's start request can report back to the model. The tool result
@@ -16,7 +22,11 @@ MAX_ROWS = 240
 STARTED = "started"
 CANCELLED = "cancelled"
 UNAVAILABLE = "unavailable"
+REPLACED = "replaced"
 APP_NOT_FOUND = "app_not_found"
+# When the running guide asked the AI in the chat, a new call updates its steps.
+UPDATED = "updated"
+ENDED = "ended"
 MAX_APP_NAME = 80
 MAX_OPEN_APPS = 20
 _OUTCOME_MESSAGES = {
@@ -29,8 +39,20 @@ _OUTCOME_MESSAGES = {
         "Do not say a guide started. Offer written steps instead."
     ),
     UNAVAILABLE: (
-        "The screen guide could not start because the app window is no longer available. "
+        "The screen guide could not start: the app window may have closed, or OpenWand got no answer in time. "
         "Nothing is on screen. Do not say a guide started. Offer written steps instead."
+    ),
+    REPLACED: (
+        "The screen guide did not start because this reply was stopped or a newer message replaced it. "
+        "Nothing is on screen. Do not say a guide started, and do not say the user cancelled it."
+    ),
+    UPDATED: (
+        "The running screen guide now uses these steps and shows the first of them. "
+        "The user does every click. Do not say any step is already done."
+    ),
+    ENDED: (
+        "The user already ended the screen guide, so nothing is on screen and these steps were not used. "
+        "Do not start another guide unless the user asks."
     ),
     APP_NOT_FOUND: (
         "The screen guide did not start: no open app matched. Nothing is on screen. "
@@ -46,25 +68,41 @@ class GuideStep(TypedDict):
     labels: list[str]
 
 
-def read_plan(value: object) -> list[GuideStep]:
-    if not isinstance(value, list) or not 1 <= len(value) <= MAX_STEPS:
-        return []
+def check_plan(value: object) -> tuple[list[GuideStep], str]:
+    """The plan's steps, or no steps and what is wrong with it, in words the model can act on."""
+    if not isinstance(value, list) or not value:
+        return [], "steps must be a list with at least one step."
+    if len(value) > MAX_STEPS:
+        return [], f"Too many steps: {len(value)}. Use at most {MAX_STEPS}."
     steps: list[GuideStep] = []
-    for item in value:
+    for number, item in enumerate(value, start=1):
         if not isinstance(item, dict):
-            return []
+            return [], f"Step {number} must be an object with instruction and labels."
         instruction = item.get("instruction")
         labels = item.get("labels")
         if not isinstance(instruction, str) or not isinstance(labels, list):
-            return []
+            return [], f"Step {number} needs an instruction (text) and labels (a list of text)."
         instruction = " ".join(instruction.split())
         labels = [" ".join(label.split()) for label in labels if isinstance(label, str)]
-        if not 1 <= len(instruction) <= 120 or not 1 <= len(labels) <= MAX_LABELS:
-            return []
-        if any(len(label) > 60 or not label_key(label) for label in labels):
-            return []
+        if not instruction:
+            return [], f"Step {number} has an empty instruction."
+        if len(instruction) > MAX_INSTRUCTION:
+            return [], f"Step {number}'s instruction is longer than {MAX_INSTRUCTION} characters."
+        if not labels:
+            return [], f"Step {number} has no labels. Give the text shown on the control to click."
+        if len(labels) > MAX_LABELS:
+            return [], f"Step {number} has more than {MAX_LABELS} labels."
+        for label in labels:
+            if len(label) > MAX_LABEL:
+                return [], f"Step {number} has a label longer than {MAX_LABEL} characters."
+            if not label_key(label):
+                return [], f"Step {number} has a label with no text in it."
         steps.append({"instruction": instruction, "labels": labels})
-    return steps
+    return steps, ""
+
+
+def read_plan(value: object) -> list[GuideStep]:
+    return check_plan(value)[0]
 
 
 def label_key(text: str) -> str:
@@ -74,57 +112,151 @@ def label_key(text: str) -> str:
     return {"flle": "file", "fi1e": "file", "edlt": "edit"}.get(key, key)
 
 
+# A keyboard shortcut written after a menu item's name: "Save As...  Ctrl+Shift+S", "Rename F2".
+_SHORTCUT = re.compile(
+    r"\s+(?:(?:(?:ctrl|control|strg|alt|shift|win|cmd|option)\s*\+\s*)+\S+|f\d{1,2}|del|delete|ins)$",
+)
+# Characters Windows' text reader mixes up on small labels: l I 1, O 0, and "rn" for "m".
+_LOOKALIKES = str.maketrans({"i": "l", "1": "l", "0": "o"})
+_AMBIGUOUS = -1
+
+
+def match_keys(text: str) -> tuple[str, str, str, str]:
+    """A label in four forms, from exact to forgiving, for matching what the plan says to what is on screen.
+
+    The whole label; the label without a keyboard shortcut after it; that
+    with spaces and punctuation dropped ("Save As…", "Save as..." and
+    "SaveAs" are one control); and that with look-alike characters made the
+    same. A plan is written before the app is seen, and a window is read from
+    pixels, so the two rarely agree to the letter. A label is still never
+    matched to a longer one: "Save" does not match "Save As".
+    """
+    exact = label_key(text)
+    trimmed = label_key(_SHORTCUT.sub("", " ".join(unicodedata.normalize("NFKC", text).casefold().split())))
+    loose = "".join(char for char in trimmed if char.isalnum())
+    return exact, trimmed, loose, loose.translate(_LOOKALIKES).replace("rn", "m")
+
+
+class _Rows:
+    """The labels read from a window, ready to be looked up by a plan's label."""
+
+    def __init__(self, rows: Sequence[str], boxes: Sequence[Sequence[int]] | None = None, *, dialog: bool = False):
+        self.forms: tuple[dict[str, list[int]], ...] = ({}, {}, {}, {})
+        for index, row in enumerate(rows):
+            for form, key in zip(self.forms, match_keys(row), strict=True):
+                if key:
+                    form.setdefault(key, []).append(index)
+        self.boxes = boxes if boxes is not None and len(boxes) == len(rows) else None
+        self.dialog = dialog
+
+    def find(self, label: str) -> int | None:
+        """The row for a label, None when it is not there, or _AMBIGUOUS when several rows match and nothing tells them apart."""
+        for form, key in zip(self.forms, match_keys(label), strict=True):
+            matches = form.get(key) if key else None
+            if matches:
+                return self._pick(matches)
+        return None
+
+    def _pick(self, matches: list[int]) -> int:
+        if len(matches) == 1:
+            return matches[0]
+        if self.boxes is None:
+            return _AMBIGUOUS
+        boxes = self.boxes
+        if self.dialog:
+            # A dialog's buttons are along its bottom edge; its title and fields are above.
+            return max(matches, key=lambda index: (boxes[index][1], boxes[index][0]))
+        # Menus, tabs and toolbars are at the top of a window, before the content that may repeat their words.
+        return min(matches, key=lambda index: (boxes[index][1], boxes[index][0]))
+
+
+def find_label(
+    rows: Sequence[str], label: str, *, boxes: Sequence[Sequence[int]] | None = None, dialog: bool = False,
+) -> int | None:
+    """The row that shows this label, matched as forgivingly as a plan's label; None when it isn't there."""
+    row = _Rows(rows, boxes, dialog=dialog).find(label)
+    return None if row is None or row == _AMBIGUOUS else row
+
+
 def local_target(
     steps: list[GuideStep],
     rows: list[str],
     step: int,
     *,
-    returning: bool,
     dialog: bool,
     previous: list[str] | None = None,
+    boxes: Sequence[Sequence[int]] | None = None,
 ) -> dict[str, int | bool]:
-    """Choose a unique, whole label. Let the model disambiguate duplicate labels.
+    """Find the step's control among the labels on screen, without asking a model.
+
+    Labels are matched forgivingly (see match_keys). ``boxes`` are the rows'
+    positions as (left, top, right, bottom): with them, a label that appears
+    more than once is settled by where it is; without them it is left to the
+    model.
 
     ``previous`` holds the labels read before the user's last click or key. A
     click can activate a control outside its text, such as a button's edge or
     icon. When the next step's label has newly appeared since then, that click
     did its job, so the guide moves on instead of highlighting the same step.
+
+    And when this step's label was there before the user's last click or key
+    and is gone now (its menu closed), the guide points at the nearest earlier
+    step that is on screen, with advance false: clicking that brings it back.
     """
-    positions: dict[str, list[int]] = {}
-    for index, row in enumerate(rows):
-        positions.setdefault(label_key(row), []).append(index)
-    if returning and dialog and len(matches := positions.get("cancel", [])) == 1:
-        return {"row": matches[0], "step": step, "advance": False}
-    if previous is not None and not returning and step + 1 < len(steps):
-        seen = {label_key(row) for row in previous}
+    found = _Rows(rows, boxes, dialog=dialog)
+    before = _Rows(previous) if previous is not None else None
+    if before is not None and step + 1 < len(steps):
         for label in steps[step + 1]["labels"]:
-            key = label_key(label)
-            if key not in seen and len(matches := positions.get(key, [])) == 1:
-                return {"row": matches[0], "step": step + 1, "advance": True}
-    first = -1 if returning else step - 1
-    for candidate in range(step, first, -1):
-        for label in steps[candidate]["labels"]:
-            matches = positions.get(label_key(label), [])
-            if len(matches) == 1:
-                return {"row": matches[0], "step": candidate, "advance": True}
-            if len(matches) > 1:
-                return {}
+            if before.find(label) is None and (row := found.find(label)) is not None and row != _AMBIGUOUS:
+                return {"row": row, "step": step + 1, "advance": True}
+    for label in steps[step]["labels"]:
+        row = found.find(label)
+        if row == _AMBIGUOUS:
+            return {}
+        if row is not None:
+            return {"row": row, "step": step, "advance": True}
+    if before is not None and any(before.find(label) is not None for label in steps[step]["labels"]):
+        for candidate in range(step - 1, -1, -1):
+            for label in steps[candidate]["labels"]:
+                row = found.find(label)
+                if row is not None and row != _AMBIGUOUS:
+                    return {"row": row, "step": step, "advance": False}
     return {}
 
 
-def model_target(reply: str, *, row_count: int, step: int) -> dict[str, int | bool]:
-    """A fallback may select only a row in the latest capture."""
-    try:
-        value = json.loads(reply)
-    except (TypeError, ValueError):
-        return {}
-    if not isinstance(value, dict):
-        return {}
-    row = value.get("row")
-    advance = value.get("advance")
-    if type(row) is not int or not 0 <= row < row_count or type(advance) is not bool:
-        return {}
-    return {"row": row, "step": step, "advance": advance}
+def question_context(kind: str, steps: object, step: int, rows: object, *, dialog: bool = False) -> str:
+    """What the running guide tells the AI in the chat when it asks for steps.
+
+    ``kind`` is "find" (the step's control isn't on screen) or "replan" (the user
+    pressed Replan). The AI answers by calling the guide tool again.
+    """
+    plan = read_plan(steps)
+    lines = ["[Screen guide]"]
+    if plan:
+        lines.append(f"The guide's plan; the user is on step {step + 1}:")
+        lines.extend(
+            f"{number}. {item['instruction']} (labels: {' | '.join(item['labels'])})"
+            for number, item in enumerate(plan, 1)
+        )
+    texts = [" ".join(str(text).split())[:MAX_LABEL] for text in (rows or []) if isinstance(text, str)]
+    texts = [text for text in texts if text][:MAX_ROWS]
+    where = "the dialog in front" if dialog else "the app's window"
+    lines.append("")
+    lines.append(f"Text read from {where} just now, top to bottom:" if texts else f"No text could be read from {where}.")
+    lines.extend(texts)
+    lines.append("")
+    if kind == "replan":
+        lines.append(f"Call {TOOL_NAME} again with a new plan from the screen as it is now, starting with its first step.")
+    else:
+        lines.append(
+            f"Step {step + 1}'s control isn't on screen as planned. Call {TOOL_NAME} again with the steps "
+            f"from step {step + 1} on. If something must be opened first, make that the first step."
+        )
+    lines.append(
+        "Use labels exactly as they appear in the text above. The guide is on screen and the user is waiting, "
+        "so keep any written reply to one short sentence."
+    )
+    return "\n".join(lines)
 
 
 def read_apps(value: object) -> list[str]:
@@ -137,13 +269,47 @@ def read_apps(value: object) -> list[str]:
     return apps[:MAX_OPEN_APPS]
 
 
+@functools.cache
+def display_language() -> str:
+    """The Windows display language's tag, such as zh-TW; "" when it can't be told."""
+    if sys.platform != "win32":
+        return ""
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        buffer = ctypes.create_unicode_buffer(85)
+        if kernel32.LCIDToLocaleName(kernel32.GetUserDefaultUILanguage(), buffer, len(buffer), 0):
+            return buffer.value
+    except (AttributeError, OSError):
+        pass
+    return ""
+
+
+def language_note(language: str) -> str:
+    """What the guide tool tells the model about the display language, for labels it has to guess.
+
+    Nothing for English: the labels are already written in it. Only the
+    language's tag is sent, never anything from the screen.
+    """
+    if not language or language.lower().startswith("en"):
+        return ""
+    return (
+        f" The user's Windows display language is {language}: apps on this PC often show their labels in it, "
+        "so give each label in that language first, with the English label as an alternative."
+    )
+
+
 def with_open_apps(description: str, input_schema: dict, apps: object) -> tuple[str, dict]:
     """The guide tool's description and schema with this turn's open programs as the choices for app.
 
     The model picks one instead of guessing a name. Only program names are
-    listed: window titles can hold private text and never leave the PC.
+    listed: window titles can hold private text and never leave the PC. They
+    are sorted by name, not by recent use: tools come first in a prompt, so a
+    list that changed order with every window switch would stop the provider
+    reusing its cached prompt.
     """
-    names = read_apps(apps)
+    names = sorted(read_apps(apps), key=str.casefold)
     if not names:
         return description, input_schema
     schema = json.loads(json.dumps(input_schema))
@@ -175,10 +341,16 @@ def guide_request(args: dict) -> dict | None:
     return request
 
 
+def invalid_plan(args: dict) -> dict:
+    """The result for a plan that can't be used, saying what to change."""
+    problem = check_plan((args or {}).get("steps"))[1] or "Provide short steps with likely UI labels."
+    return {"status": "invalid_plan", "message": f"{problem} Fix the plan and call the tool again."}
+
+
 def execute_tool(args: dict) -> str:
     request = guide_request(args)
     if request is None:
-        return json.dumps({"status": "invalid_plan", "message": "Provide short steps with likely UI labels."})
+        return json.dumps(invalid_plan(args))
     # The tool loop replaces this provisional status with the user's decision
     # (see tool_outcome); it never reaches the model as "requested".
     return json.dumps({

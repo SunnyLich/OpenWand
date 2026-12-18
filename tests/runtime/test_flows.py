@@ -8103,7 +8103,7 @@ GUIDE_STEPS = [{"instruction": "Click File", "labels": ["File"]}]
 
 def _guide_flow(
     method, monkeypatch, *, start=None, target=42, warning=True, holder=None, mode="openwand",
-    app=None, find_app=None,
+    app=None, find_app=None, conversation_id="", guide_ask=None, update=None,
 ):
     """Run one prompt whose model asks for a guide; return the fakes and what it saw."""
     monkeypatch.setattr(config, "CHAT_EXECUTION_MODE", mode)
@@ -8128,13 +8128,10 @@ def _guide_flow(
         },
         "native.screen_guide.find_app": lambda _params: dict(find_app or {"window_id": 0, "open_apps": []}),
     })
-    brain = FakeWorker(
-        handlers={"brain.screen_guide.resolve": lambda _: {"row": 0, "step": 0, "advance": True}},
-        stream_handlers={method: model_stream},
-    )
+    brain = FakeWorker(stream_handlers={method: model_stream})
     ui = FakeWorker({
-        "ui.screen_guide.track": lambda _: {"current": True},
         "ui.screen_guide.start": start or (lambda _: {"status": "started"}),
+        "ui.screen_guide.update": update or (lambda _: {"status": "updated"}),
     })
     flow, native, ui, brain, _ = make_flow(native=native, brain=brain, ui=ui)
     if holder is not None:
@@ -8143,6 +8140,8 @@ def _guide_flow(
         ui.emit("ui.chat.request", {
             "request_id": "guide-chat",
             "messages": [{"role": "user", "content": "Show me where to click to export this file"}],
+            **({"conversation_id": conversation_id} if conversation_id else {}),
+            **({"screen_guide_ask": guide_ask} if guide_ask else {}),
         })
     else:
         flow._query("Show me where to click to export this file", PendingInvocation(intent_target_pid=42))
@@ -8163,17 +8162,43 @@ def test_screen_guide_tool_reaches_the_original_window(method, monkeypatch):
     # Chat asks for the app behind OpenWand; a hotkey prompt checks only its own window.
     expected_window = 0 if method == "brain.chat" else 42
     assert native.last_call("native.screen_guide.target")["params"] == {"window_id": expected_window}
-    assert ui.last_call("ui.screen_guide.start")["params"] == {"hwnd": 42, "steps": GUIDE_STEPS, "warn": True}
+    started = ui.last_call("ui.screen_guide.start")["params"]
+    assert {key: started[key] for key in ("hwnd", "steps", "warn")} == {"hwnd": 42, "steps": GUIDE_STEPS, "warn": True}
     assert _guide_answer(brain) == {"status": "started"}
 
-    ui.emit("ui.screen_guide.scan", {
-        "session": "guide", "token": "capture", "steps": GUIDE_STEPS, "rows": ["File"],
-        "step": 0, "returning": False, "dialog": False, "previous": ["Edit"],
-    })
-    assert brain.last_call("brain.screen_guide.resolve")["params"]["previous"] == ["Edit"]
-    assert ui.last_call("ui.screen_guide.result")["params"] == {
-        "token": "capture", "result": {"row": 0, "step": 0, "advance": True},
-    }
+
+def test_the_guide_is_told_which_chat_it_came_from(monkeypatch):
+    _flow, _native, ui, _brain, _seen = _guide_flow("brain.chat", monkeypatch, conversation_id="conv-1")
+
+    assert ui.last_call("ui.screen_guide.start")["params"]["conversation_id"] == "conv-1"
+    # An ordinary turn has nothing to tell a guide when it ends.
+    assert ui.calls_for("ui.screen_guide.ask_done") == []
+
+
+def test_when_the_guide_asked_in_the_chat_the_ais_call_updates_that_guide(monkeypatch):
+    """The guide's question is a turn of its chat; the same AI answers by calling the tool again."""
+    _flow, _native, ui, brain, _seen = _guide_flow(
+        "brain.chat", monkeypatch, conversation_id="conv-1",
+        guide_ask={"kind": "find", "session": "guide-1"},
+    )
+
+    # No second guide and no second prompt: the running guide takes the steps.
+    assert ui.calls_for("ui.screen_guide.start") == []
+    assert ui.last_call("ui.screen_guide.update")["params"] == {"steps": GUIDE_STEPS}
+    assert _guide_answer(brain) == {"status": "updated"}
+    # When the reply ends, the guide is told and gets the reply to show.
+    assert ui.last_call("ui.screen_guide.ask_done")["params"] == {"session": "guide-1", "reply": "Done."}
+
+
+@pytest.mark.parametrize("answer", [{"status": "ended"}, {}, None])
+def test_steps_sent_after_the_guide_ended_are_reported_to_the_ai_as_unused(monkeypatch, answer):
+    _flow, _native, ui, brain, _seen = _guide_flow(
+        "brain.chat", monkeypatch, conversation_id="conv-1",
+        guide_ask={"kind": "replan", "session": "guide-1"}, update=lambda _: answer,
+    )
+
+    assert ui.calls_for("ui.screen_guide.start") == []
+    assert _guide_answer(brain) == {"status": "ended"}
 
 
 @pytest.mark.parametrize("method", ["brain.chat", "brain.query"])
@@ -8211,6 +8236,19 @@ def test_screen_guide_runs_in_the_app_the_model_names(method, monkeypatch):
     assert _guide_answer(brain) == {"status": "started"}
 
 
+@pytest.mark.parametrize(
+    "platform, guide_mode, offered",
+    [("win32", None, True), ("win32", "off", False), ("linux", None, False), ("darwin", None, False)],
+)
+def test_screen_guide_is_offered_on_windows_unless_turned_off(platform, guide_mode, offered, monkeypatch):
+    """The guide joins every conversation's tools on Windows, unless the caller turned it off."""
+    monkeypatch.setattr(flows_module, "sys", type("Platform", (), {"platform": platform}))
+    flow, *_ = make_flow()
+    caller = {"tools": {SCREEN_GUIDE_TOOL: guide_mode}} if guide_mode else {"tools": {}}
+
+    assert flow._screen_guide_offered(caller) is offered
+
+
 @pytest.mark.parametrize("mode, offered", [("claude", True), ("codex", True)])
 def test_screen_guide_follows_the_conversation_runner(mode, offered, monkeypatch):
     """Claude Agent gets the guide as an in-process tool, ChatGPT as a Codex dynamic tool."""
@@ -8245,17 +8283,33 @@ def test_cancelled_warning_starts_no_guide_and_tells_the_model(method, monkeypat
     assert saved == []
 
 
-def test_never_show_again_continues_and_turns_the_warning_off(monkeypatch):
-    saved: list[bool] = []
-    monkeypatch.setattr(config, "set_screen_guide_warning", saved.append, raising=False)
+def test_always_allow_continues_and_is_remembered_for_that_program_only(monkeypatch):
+    turned_off: list[bool] = []
+    allowed: list[str] = []
+    monkeypatch.setattr(config, "set_screen_guide_warning", turned_off.append, raising=False)
+    monkeypatch.setattr(config, "allow_screen_guide_app", allowed.append)
 
     _flow, _native, ui, brain, _seen = _guide_flow(
         "brain.chat", monkeypatch, start=lambda _: {"status": "started", "never_again": True},
+        app="Notepad", find_app={"window_id": 7, "title": "Untitled - Notepad", "process_name": "notepad.exe"},
     )
 
     assert ui.last_call("ui.screen_guide.start")["params"]["warn"] is True
     assert _guide_answer(brain) == {"status": "started"}
-    assert saved == [False]
+    # The prompt named one app: the choice covers that program, and the warning stays on for the rest.
+    assert allowed == ["notepad.exe"] and turned_off == []
+
+
+def test_a_program_already_allowed_starts_without_the_prompt_and_others_still_ask(monkeypatch):
+    monkeypatch.setattr(config, "SCREEN_GUIDE_ALLOWED_APPS", ["notepad"])
+    found = {"window_id": 7, "title": "Untitled - Notepad", "process_name": "notepad.exe"}
+
+    _flow, _native, ui, _brain, _seen = _guide_flow("brain.chat", monkeypatch, app="Notepad", find_app=found)
+    assert ui.last_call("ui.screen_guide.start")["params"]["warn"] is False
+
+    other = {"window_id": 8, "title": "Passwords", "process_name": "KeePass.exe"}
+    _flow, _native, ui, _brain, _seen = _guide_flow("brain.chat", monkeypatch, app="KeePass", find_app=other)
+    assert ui.last_call("ui.screen_guide.start")["params"]["warn"] is True
 
 
 def test_turned_off_warning_starts_the_guide_directly(monkeypatch):
@@ -8285,7 +8339,7 @@ def test_guide_started_after_its_reply_was_replaced_is_taken_down(method, monkey
     )
 
     assert ui.calls_for("ui.screen_guide.stop")
-    assert _guide_answer(brain) == {"status": "cancelled"}
+    assert _guide_answer(brain) == {"status": "replaced"}
 
 
 def test_guide_request_after_the_reply_was_stopped_is_still_answered(monkeypatch):
@@ -8299,7 +8353,7 @@ def test_guide_request_after_the_reply_was_stopped_is_still_answered(monkeypatch
 
     assert not ui.calls_for("ui.screen_guide.start")
     assert brain.last_call("brain.model_tool.ui.respond")["params"] == {
-        "request_id": "late", "response": {"status": "cancelled"},
+        "request_id": "late", "response": {"status": "replaced"},
     }
 
 

@@ -1557,7 +1557,7 @@ def test_app_tab_exposes_assistant_language_setting():
         translated_app_language = next(
             label for label in tab.findChildren(QLabel) if label.accessibleName() == "程式語言"
         )
-        assert translated_app_language.toolTip() == "程式菜單、對話框和控制項使用的語言。"
+        assert translated_app_language.toolTip() == "程式選單、對話框和控制項使用的語言。"
     finally:
         config.APP_LANGUAGE = old_language
         i18n.set_language(app=app)
@@ -2112,7 +2112,7 @@ def test_i18n_supports_traditional_chinese(monkeypatch):
         i18n.set_language(app=app)
 
         assert i18n.current_language() == "zh-Hant"
-        assert i18n.t("Settings") == "\u8a2d\u7f6e"
+        assert i18n.t("Settings") == "\u8a2d\u5b9a"
         assert i18n.t("Memory") == "\u8a18\u61b6"
         assert i18n.t("Selection") == "\u9078\u53d6\u5167\u5bb9"
         assert i18n.t("Clipboard") == "\u526a\u8cbc\u7c3f"
@@ -3480,7 +3480,7 @@ def test_llm_model_routing_surface_translates_to_traditional_chinese(isolated_de
             "Auto (CPU)" if sys.platform == "darwin" else "Auto (GPU if available)"
         )
         assert expected_auto_device in all_combo_texts
-        assert any("API \u5bc6\u9470\u6703\u4fdd\u5b58\u5230\u7cfb\u7d71\u9470\u5319\u4e32" in text for text in label_texts)
+        assert any("API 金鑰會儲存到系統鑰匙圈" in text for text in label_texts)
         assert "\u65b0\u589e\u610f\u5716\u5feb\u901f\u9375" in button_texts
         assert "\u6a21\u578b\u8def\u7531" in label_texts
         assert "<small><b>\u63d0\u4f9b\u8005</b></small>" in label_texts

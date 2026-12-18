@@ -46,6 +46,10 @@ _COMBO_ORIGINAL_TEXT_ROLE = COMBO_I18N_SOURCE_ROLE
 
 _qt_translator: Any = None
 _qt_translator_language = ""
+# Qt's own strings: standard dialog buttons (OK, Cancel, Yes, No), text-field
+# context menus and file dialogs. PySide6 ships these catalogs.
+_qt_base_translator: Any = None
+_QT_BASE_LOCALES = {"zh": "zh_CN", "zh-Hant": "zh_TW", "es": "es", "fr": "fr"}
 
 
 def _system_language() -> str:
@@ -85,6 +89,32 @@ def _qt_catalog_path(code: str) -> Path:
     return _QT_LOCALES_DIR / f"openwand_{code}.qm"
 
 
+def _install_qt_base_catalog(app: Any, code: str) -> None:
+    """Install Qt's own translations so built-in buttons and menus follow the app language."""
+    global _qt_base_translator
+    try:
+        from PySide6.QtCore import QLibraryInfo, QTranslator
+    except Exception:
+        return
+    if _qt_base_translator is not None:
+        try:
+            app.removeTranslator(_qt_base_translator)
+        except Exception:
+            pass
+        _qt_base_translator = None
+    locale_name = _QT_BASE_LOCALES.get(code)
+    if not locale_name:
+        return
+    try:
+        directory = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+    except Exception:
+        return
+    translator = QTranslator()
+    if translator.load(f"qtbase_{locale_name}", directory):
+        app.installTranslator(translator)
+        _qt_base_translator = translator
+
+
 def set_language(language: str | None = None, app: Any = None) -> str:
     """Install the compiled Qt catalog for the requested language."""
     global _qt_translator, _qt_translator_language
@@ -110,6 +140,7 @@ def set_language(language: str | None = None, app: Any = None) -> str:
         _qt_translator = None
 
     _qt_translator_language = code
+    _install_qt_base_catalog(app, code)
     if code == "en":
         return code
 

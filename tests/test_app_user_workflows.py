@@ -3558,6 +3558,11 @@ def test_context_disabled_sources_preview_and_os_native_contract_workflow(
 ):
     """Disabled context does not leak, previews still estimate, and native fakes degrade."""
     from tests.runtime.test_flows import FakeWorker, caller_config, context_handler, make_flow, query_stream
+    from runtime.supervisor import flows as flows_module
+
+    # The expected tool lists below are the caller's own; the Windows-only
+    # Screen Guide tool is covered by the runtime flow tests.
+    monkeypatch.setattr(flows_module, "sys", type("Linux", (), {"platform": "linux"}))
 
     all_off_policy = {
         "context_ambient": False,
@@ -3798,6 +3803,122 @@ def test_background_result_returns_to_originating_conversation(tmp_path: Path):
     )
     assert duplicate["duplicate"] is True
     assert len(conversations[0]["messages"]) == 1
+
+
+def test_screen_guide_asks_the_ai_as_the_next_turn_of_the_chat_it_came_from():
+    """The guide's question goes into its chat as a message, so the same AI answers with the whole conversation."""
+    from runtime.workers.ui_host import QtProtocolHost
+
+    conversations = [{"id": "origin", "messages": []}, {"id": "other", "messages": []}]
+    sent: list[tuple[str, str]] = []
+    selected: list[int] = []
+
+    class ChatDouble:
+        _streaming = False
+
+        def sync_conversation(self, idx):
+            selected.append(idx)
+
+        def _send(self, text, *, context=""):
+            sent.append((text, context))
+
+    class GuideDouble:
+        target = object()
+        session = "guide-1"
+        finished = 0
+
+        def ask_finished(self):
+            self.finished += 1
+
+    class HostDouble:
+        _all_conversations = conversations
+        _active_conversation_idx = 1
+        _chat = ChatDouble()
+        _screen_guide = GuideDouble()
+        _screen_guide_conversation = "origin"
+
+        def _set_active_conversation(self, idx):
+            self._active_conversation_idx = idx
+
+        def _send_screen_guide_question(self, *args):
+            return QtProtocolHost._send_screen_guide_question(self, *args)
+
+    host = HostDouble()
+    steps = [{"instruction": "Open the File menu", "labels": ["File"]}, {"instruction": "Choose Export", "labels": ["Export"]}]
+
+    assert QtProtocolHost._screen_guide_ask(host, {
+        "kind": "find", "step": 1, "steps": steps, "rows": ["檔案", "匯出"], "dialog": False, "session": "guide-1",
+    })
+
+    assert selected == [0] and host._active_conversation_idx == 0
+    text, context = sent[0]
+    assert text == "Screen guide: couldn’t find step 2, “Choose Export”. Please update the steps."
+    assert context.startswith("[Screen guide]") and "\n檔案\n匯出\n" in context
+    # The chat request that carries it is marked as the guide's, so the AI's tool call updates this guide.
+    assert host._screen_guide_ask_tag["kind"] == "find" and host._screen_guide_ask_tag["session"] == "guide-1"
+
+    QtProtocolHost._screen_guide_ask(host, {"kind": "replan", "step": 0, "steps": steps, "rows": [], "session": "guide-1"})
+    assert sent[1][0] == "Screen guide: please make a new plan from the screen as it is now."
+
+    # With no chat behind the guide there is nobody to ask.
+    host._screen_guide_conversation = "gone"
+    assert QtProtocolHost._screen_guide_ask(host, {"kind": "find", "steps": steps, "session": "guide-1"}) is False
+    assert len(sent) == 2
+
+
+def test_screen_guide_question_waits_for_a_reply_still_being_written(monkeypatch):
+    from PySide6.QtCore import QTimer
+
+    from runtime.workers import ui_host
+    from runtime.workers.ui_host import QtProtocolHost
+
+    later: list = []
+    monkeypatch.setattr(QTimer, "singleShot", staticmethod(lambda _ms, fn: later.append(fn)))
+
+    class ChatDouble:
+        _streaming = True
+        sent: list = []
+
+        def sync_conversation(self, _idx):
+            pass
+
+        def _send(self, text, *, context=""):
+            self.sent.append(text)
+
+    class GuideDouble:
+        target = object()
+        session = "guide-1"
+        finished = 0
+
+        def ask_finished(self):
+            self.finished += 1
+
+    class HostDouble:
+        _all_conversations = [{"id": "origin", "messages": []}]
+        _chat = ChatDouble()
+        _screen_guide = GuideDouble()
+
+        def _set_active_conversation(self, idx):
+            pass
+
+        def _send_screen_guide_question(self, *args):
+            return QtProtocolHost._send_screen_guide_question(self, *args)
+
+    host = HostDouble()
+    tag = {"conversation_id": "origin", "kind": "find", "session": "guide-1"}
+    now = ui_host.time.monotonic()
+
+    host._send_screen_guide_question(tag, "question", "context", now)
+    assert host._chat.sent == [] and len(later) == 1
+
+    host._chat._streaming = False
+    later.pop()()
+    assert host._chat.sent == ["question"]
+
+    # A chat busy for too long: the guide carries on without an answer.
+    host._chat._streaming = True
+    host._send_screen_guide_question(tag, "question", "context", now - ui_host._SCREEN_GUIDE_ASK_WAIT_S - 1)
+    assert host._screen_guide.finished == 1 and later == []
 
 
 def test_prompt_tools_and_memory_scheduler_settings_workflow(

@@ -94,7 +94,7 @@ def _screen_guide_server(callback: Callable[[dict], object], apps: Any = ()) -> 
     async def show_screen_guide(args: dict[str, Any]) -> dict[str, Any]:
         request = screen_guide.guide_request(args or {})
         if request is None:
-            text = json.dumps({"status": "invalid_plan", "message": "Provide short steps with likely UI labels."})
+            text = json.dumps(screen_guide.invalid_plan(args or {}))
             return {"content": [{"type": "text", "text": text}], "is_error": True}
         try:
             response = await asyncio.to_thread(callback, request)

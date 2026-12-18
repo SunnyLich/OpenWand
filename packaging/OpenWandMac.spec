@@ -85,6 +85,12 @@ a = Analysis(
     datas=[
         (str(ROOT / "assets"), "assets"),
         (str(ROOT / "ui" / "locales"), "ui/locales"),
+        # <language>.lproj/InfoPlist.strings: macOS shows the permission prompts
+        # and the app's own menus in the user's language from these.
+        *[
+            (str(path), path.name)
+            for path in sorted((ROOT / "packaging" / "macos" / "localizations").glob("*.lproj"))
+        ],
         (str(ROOT / ".env.example"), "."),
         (str(ROOT / "pyproject.toml"), "."),
         (str(ROOT / "licenses" / "AnyDoc-LICENSE.txt"), "licenses"),
@@ -155,5 +161,8 @@ app = BUNDLE(
         "CFBundleDisplayName": "OpenWand",
         "NSMicrophoneUsageDescription": "OpenWand uses the microphone for voice input when you enable speech features.",
         "NSAppleEventsUsageDescription": "OpenWand uses automation access for app context and pasteback features.",
+        "CFBundleDevelopmentRegion": "en",
+        "CFBundleLocalizations": ["en", "zh-Hans", "zh-Hant", "es", "fr"],
+        "CFBundleAllowMixedLocalizations": True,
     },
 )
