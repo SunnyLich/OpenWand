@@ -927,7 +927,17 @@ def screen_guide_tool_spec() -> ToolSpec:
             "Write labels in the app's own display language: an app in Chinese shows Chinese labels "
             "even when the user writes in English, so add the English label as an alternative when unsure. "
             "End at the user's requested action, such as clicking Save. "
-            "OpenWand verifies labels as they become visible. The user does every click."
+            "The guide finds controls by the text written on them, and every step is one click: "
+            "it can't point at a button that is only an icon, so use a menu item or text label that "
+            "does the same thing, and tell the user about typing or dragging in your reply instead. "
+            "OpenWand finds each step on the user's screen from your labels, so give the control's exact words "
+            "and every wording it may have. The user does every click."
+            + screen_guide.language_note(screen_guide.display_language())
+            + " "
+            "If the guide can't find a step, or the user asks it for a new plan, it sends a [Screen guide] "
+            "message in this chat with the text it read from the app's window: answer it by calling this tool "
+            "again with the steps it asks for, using labels exactly as they appear in that text, and keep any "
+            "written reply to one short sentence."
         ),
         input_schema={
             "type": "object",

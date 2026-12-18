@@ -6574,8 +6574,12 @@ class ChatWindow(QWidget):
             self._input.clear()
             self._send(text)
 
-    def _send(self, text: str):
-        """Send the chat window workflow."""
+    def _send(self, text: str, *, context: str = ""):
+        """Send the chat window workflow.
+
+        ``context`` rides with this message to the model only, like attached text:
+        the screen guide sends the window's text this way.
+        """
         if self._streaming or not self._conversations:
             return
         self.refresh_model_label()
@@ -6622,7 +6626,7 @@ class ChatWindow(QWidget):
             attachment_context_block = ""
         attachment_summary = _attachment_summary_context(attachments)
         message_context = "\n\n".join(
-            part for part in (attachment_context_block, attachment_summary) if part.strip()
+            part for part in (attachment_context_block, attachment_summary, context) if part.strip()
         )
         if message_context:
             user_message["context"] = message_context

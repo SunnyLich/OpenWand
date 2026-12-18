@@ -566,6 +566,34 @@ def raw_mouse_events(data: bytes, primary: int) -> list[bool]:
     return raw_button_events(record.mouse.state.buttons.usButtonFlags, primary)
 
 
+# RI_MOUSE_WHEEL and RI_MOUSE_HWHEEL: the wheel turned, up-down or sideways.
+_RAW_WHEEL_FLAGS = 0x0400 | 0x0800
+
+
+def raw_wheel_turned(data: bytes) -> bool:
+    """Whether one RAWINPUT record reports the mouse wheel (or a touchpad scroll) turning."""
+    if len(data) < ctypes.sizeof(_RawInputMouse):
+        return False
+    record = _RawInputMouse.from_buffer_copy(data[:ctypes.sizeof(_RawInputMouse)])
+    return record.header.dwType == _RIM_TYPEMOUSE and bool(
+        record.mouse.state.buttons.usButtonFlags & _RAW_WHEEL_FLAGS
+    )
+
+
+def wait_for_next_frame(frames: int = 2) -> bool:
+    """Wait until Windows has put this many new frames on screen. False when it can't say.
+
+    After a window is hidden, the screen still shows it until the next frame.
+    Waiting for the frame itself replaces guessing how long that takes, which
+    is longer on a slow or remote display.
+    """
+    try:
+        flush = ctypes.windll.dwmapi.DwmFlush
+        return all(flush() == 0 for _ in range(max(1, frames)))
+    except (AttributeError, OSError):
+        return False
+
+
 class PrimaryClicks:
     """Record primary-button presses and releases with Raw Input.
 
@@ -594,10 +622,16 @@ class PrimaryClicks:
         self._ready = threading.Event()
         self._running = False
         self._primary = _VK_LBUTTON
+        self._wheel = False
 
     @property
     def running(self) -> bool:
         return self._running
+
+    def take_wheel(self) -> bool:
+        """Whether the wheel turned since the last call. Always False while raw input isn't running."""
+        turned, self._wheel = self._wheel, False
+        return turned
 
     def start(self) -> bool:
         if self._running:
@@ -618,6 +652,7 @@ class PrimaryClicks:
             thread.join(timeout=2.0)
         self._running = False
         self._thread_id = 0
+        self._wheel = False
         self.drain()
 
     def drain(self) -> list[tuple[bool, tuple[int, int]]]:
@@ -687,6 +722,8 @@ class PrimaryClicks:
                     size.value = len(buffer)
                     read = user.GetRawInputData(message.lParam, self._RID_INPUT, buffer, ctypes.byref(size), header_size)
                     if read != 0xFFFFFFFF:
+                        if raw_wheel_turned(buffer.raw[:read]):
+                            self._wheel = True
                         pressed = raw_mouse_events(buffer.raw[:read], self._primary)
                         if pressed:
                             # Where the pointer was when Windows queued this input.
@@ -880,9 +917,18 @@ class WindowsOcr:
     guide runs.
     """
 
+    # A window with fewer labels than this says too little about the app's language to settle it.
+    _ENOUGH_LABELS = 5
+
     def __init__(self) -> None:
         # (engine for the user's profile languages, English engine or None); they may be one engine.
         self._engines: tuple[windows_ocr.OcrEngine, windows_ocr.OcrEngine | None] | None = None
+        # Whether the app being guided shows the user's language (True) or English (False); None until known.
+        self._localized: bool | None = None
+
+    def forget_app(self) -> None:
+        """Decide the app's language afresh on the next reading: a new guide, or a step that wasn't found."""
+        self._localized = None
 
     def _load(self) -> tuple[windows_ocr.OcrEngine, windows_ocr.OcrEngine | None]:
         if self._engines is None:
@@ -902,21 +948,31 @@ class WindowsOcr:
         in that language, that reading is used, and the model can match the
         English plan to it. Otherwise the English engine reads it, which keeps
         English apps on a localized desktop matching exactly.
+
+        An app keeps its language for a whole guide, so the answer is
+        remembered until ``forget_app``: later steps read the window once, not
+        twice. On a Chinese desktop that is the difference between about 0.2 s
+        and 0.05 s a step for an English app.
         """
         try:
             profile, english_engine = self._load()
             if not english or english_engine is None or english_engine is profile:
                 engine = english_engine if english and english_engine is not None else profile
                 return _labels(engine.read(frame.pixels, frame.size), frame)
-            localized = _labels(profile.read(frame.pixels, frame.size), frame)
-            if mostly_localized(localized):
-                return localized
+            if self._localized is not False:
+                localized = _labels(profile.read(frame.pixels, frame.size), frame)
+                if self._localized or mostly_localized(localized):
+                    self._localized = True
+                    return localized
+                if len(localized) >= self._ENOUGH_LABELS:
+                    self._localized = False
             return _labels(english_engine.read(frame.pixels, frame.size), frame)
         except Exception:
             self.close()
             raise
 
     def close(self) -> None:
+        self._localized = None
         engines, self._engines = self._engines, None
         if engines is not None:
             profile, english = engines

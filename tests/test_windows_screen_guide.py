@@ -161,6 +161,25 @@ def _raw_record(kind, flags):
     return bytes(record)
 
 
+@pytest.mark.parametrize(("kind", "flags", "turned"), [
+    (0, 0x0400, True),            # wheel
+    (0, 0x0800, True),            # sideways wheel
+    (0, 0x0400 | LEFT_DOWN, True),
+    (0, LEFT_DOWN, False),
+    (1, 0x0400, False),           # a keyboard record
+])
+def test_raw_input_reports_the_wheel_turning(kind, flags, turned):
+    assert capture.raw_wheel_turned(_raw_record(kind, flags)) is turned
+    assert capture.raw_wheel_turned(_raw_record(kind, flags)[:10]) is False
+
+
+def test_the_wheel_is_reported_once_and_never_without_raw_input():
+    clicks = capture.PrimaryClicks()
+    assert clicks.take_wheel() is False
+    clicks._wheel = True
+    assert clicks.take_wheel() is True and clicks.take_wheel() is False
+
+
 def test_raw_input_records_are_read_as_getrawinputdata_returns_them():
     assert capture.raw_mouse_events(_raw_record(0, LEFT_DOWN), LEFT) == [True]
     # Keyboard and HID records, and short reads, are ignored.
@@ -261,6 +280,45 @@ def test_english_plan_on_a_chinese_app_keeps_the_chinese_reading(fake_ocr):
     labels = capture.WindowsOcr().recognize(FRAME, english=True)
 
     assert [label.text for label in labels] == ["檔案", "編輯", "檢視", "說明"]
+    assert fake_ocr.english.reads == []
+
+
+def test_the_apps_language_is_settled_once_so_later_steps_read_the_window_once(fake_ocr):
+    """On a Chinese desktop an English app was read twice at every step; now only until its language is known."""
+    words = ["File", "Edit", "View", "Image", "Help"]
+    fake_ocr.profile = _FakeEngine(*[[(word, 10, 4 + 20 * row, 30, 12)] for row, word in enumerate(words)])
+    ocr = capture.WindowsOcr()
+
+    ocr.recognize(FRAME, english=True)
+    assert (len(fake_ocr.profile.reads), len(fake_ocr.english.reads)) == (1, 1)
+    ocr.recognize(FRAME, english=True)
+    ocr.recognize(FRAME, english=True)
+    assert (len(fake_ocr.profile.reads), len(fake_ocr.english.reads)) == (1, 3)
+
+    # A step that wasn't found, or a new guide, decides afresh.
+    ocr.forget_app()
+    ocr.recognize(FRAME, english=True)
+    assert (len(fake_ocr.profile.reads), len(fake_ocr.english.reads)) == (2, 4)
+
+
+def test_a_nearly_empty_window_does_not_settle_the_apps_language(fake_ocr):
+    ocr = capture.WindowsOcr()  # the user's-language reading finds one label: too little to judge by
+
+    ocr.recognize(FRAME, english=True)
+    ocr.recognize(FRAME, english=True)
+
+    assert (len(fake_ocr.profile.reads), len(fake_ocr.english.reads)) == (2, 2)
+
+
+def test_a_chinese_app_keeps_being_read_in_chinese(fake_ocr):
+    chinese = [[("檔案", 10, 4, 30, 12)], [("編輯", 10, 24, 30, 12)], [("檢視", 10, 44, 30, 12)]]
+    fake_ocr.profile = _FakeEngine(*chinese)
+    ocr = capture.WindowsOcr()
+    ocr.recognize(FRAME, english=True)
+    # Its Save dialog has mostly English file names: still the same app, still read in Chinese.
+    fake_ocr.profile.lines = [[("儲存", 10, 4, 30, 12)], [("notes.txt", 10, 24, 60, 12)]]
+
+    assert [label.text for label in ocr.recognize(FRAME, english=True)] == ["儲存", "notes.txt"]
     assert fake_ocr.english.reads == []
 
 

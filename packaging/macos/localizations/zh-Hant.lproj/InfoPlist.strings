@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "OpenWand";
+"NSMicrophoneUsageDescription" = "當你啟用語音功能時，OpenWand 會使用麥克風進行語音輸入。";
+"NSAppleEventsUsageDescription" = "OpenWand 使用自動化權限來取得應用程式上下文，並將結果貼回應用程式。";

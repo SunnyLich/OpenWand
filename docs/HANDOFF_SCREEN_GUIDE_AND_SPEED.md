@@ -48,8 +48,9 @@ passed; `test_reading_a_window_loads_no_heavy_native_module...` fails there only
 ### Known gaps / follow-ups
 
 - Release notes `docs/releases/0.13.0.md` still say Screen Guide is unavailable with ChatGPT/Claude Agent.
-- `brain.screen_guide.resolve` (the per-step OCR fallback) calls `stream_response`, i.e. the OpenWand LLM route
-  (Gemini here), even in Claude/Codex mode. If that key is invalid or out of quota, the fallback fails.
+- Resolved: the guide no longer has its own model call (`brain.screen_guide.resolve`/`replan` are gone). When a
+  step can't be found, or on Replan, it sends a `[Screen guide]` message with the window's text into the chat it
+  came from, and the same chat AI answers by calling `show_screen_guide` again, which updates the running guide.
 
 ## How this handoff works
 

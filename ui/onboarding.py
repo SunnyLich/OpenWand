@@ -749,13 +749,15 @@ class OnboardingWizard(QDialog):
 
     def _update_provider_hint(self) -> None:
         provider = str(self._provider.currentData() or "")
-        from ui.settings_panel.dialog import _MODEL_HINTS, _PROVIDER_MODELS
+        from ui.settings_panel.dialog import _MODEL_HINTS, _PROVIDER_MODELS, _model_hint
 
         self._provider_model.blockSignals(True)
         self._provider_model.clear()
         self._provider_model.addItems(_PROVIDER_MODELS.get(provider, []))
         self._provider_model.setCurrentText(_PROVIDER_DEFAULTS.get(provider, ""))
-        self._provider_model.setPlaceholderText(t(_MODEL_HINTS.get(provider, "Enter a model name")))
+        self._provider_model.setPlaceholderText(
+            _model_hint(provider) if provider in _MODEL_HINTS else t("Enter a model name")
+        )
         self._provider_model.blockSignals(False)
         self._provider_model.setEnabled(bool(provider))
         self._custom_base_url.setVisible(provider == "custom")

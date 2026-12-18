@@ -22,6 +22,47 @@ def test_rate_limit_notice_is_translated_and_keeps_provider_error(qapp, monkeypa
         i18n.set_language("en", app=qapp)
 
 
+def test_action_notices_with_app_names_are_translated_in_every_language(qapp, monkeypatch):
+    """Notices built around an app name, label or error must not stay English."""
+    import config
+    from runtime.workers.ui_host import _translate_notice_text
+    from ui import i18n
+
+    samples = {
+        "Excel action cancelled. Nothing was changed.": ("Excel",),
+        "Word change cancelled. Nothing was changed.": ("Word",),
+        "Summarize cancelled. Nothing ran.": ("Summarize",),
+        "OpenWand couldn't read the active Word document. Return to Word, select some text, and try again.": ("Word",),
+        "OpenWand couldn't read the selected Excel cells. Return to Excel, select the range, and try again.": ("Excel",),
+        "OpenWand couldn't read the active PowerPoint slide text. Select the relevant slide text and try again.": ("PowerPoint",),
+        "OpenWand couldn't prepare the Notepad action: file moved": ("Notepad", "file moved"),
+        "OpenWand couldn't apply the Excel action: sheet locked": ("Excel", "sheet locked"),
+        "OpenWand couldn't run Summarize: timed out": ("Summarize", "timed out"),
+        "VS Code fix failed: no diff": ("VS Code", "no diff"),
+        "Could not install addon: bad archive": ("bad archive",),
+        "Warming up speech model - the first transcription is slower...": (),
+        "This app action is not available in the current OpenWand build.": (),
+    }
+    try:
+        for lang in ("zh", "zh-Hant", "es", "fr"):
+            monkeypatch.setattr(config, "APP_LANGUAGE", lang)
+            i18n.set_language(lang, app=qapp)
+            for source, kept in samples.items():
+                translated = _translate_notice_text(source)
+                assert translated != source, (lang, source)
+                assert all(part in translated for part in kept), (lang, source, translated)
+            # A wording the catalogs already have keeps its own translation.
+            assert _translate_notice_text("Code change cancelled. Nothing was changed.") == i18n.t(
+                "Code change cancelled. Nothing was changed."
+            )
+    finally:
+        i18n.set_language("en", app=qapp)
+    monkeypatch.setattr(config, "APP_LANGUAGE", "en")
+    assert _translate_notice_text("Excel action cancelled. Nothing was changed.") == (
+        "Excel action cancelled. Nothing was changed."
+    )
+
+
 def test_overlay_amplitude_is_clamped_and_emitted() -> None:
     from runtime.workers.ui_host import QtProtocolHost
 
