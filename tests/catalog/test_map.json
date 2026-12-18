@@ -244,7 +244,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 9
+      "node_count": 4
     },
     {
       "path": "tests/integration/brain/test_handler_transcribe.py",
@@ -454,7 +454,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 276
+      "node_count": 286
     },
     {
       "path": "tests/runtime/test_flows_live_voice.py",
@@ -547,6 +547,21 @@
       "node_count": 60
     },
     {
+      "path": "tests/runtime/test_review_cancel.py",
+      "kind": "pytest",
+      "scope": "integration",
+      "behaviour": "internal",
+      "execution": "github_safe",
+      "category": "GI",
+      "platforms": [
+        "windows",
+        "linux",
+        "macos"
+      ],
+      "schedule": "github-actions",
+      "node_count": 15
+    },
+    {
       "path": "tests/runtime/test_runtime_log.py",
       "kind": "pytest",
       "scope": "integration",
@@ -604,7 +619,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 65
+      "node_count": 66
     },
     {
       "path": "tests/runtime/test_ui_host_runtime_status.py",
@@ -964,7 +979,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 5
+      "node_count": 6
     },
     {
       "path": "tests/test_action_telemetry.py",
@@ -1159,7 +1174,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 132
+      "node_count": 135
     },
     {
       "path": "tests/test_assistant_text.py",
@@ -2787,7 +2802,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 79
+      "node_count": 135
     },
     {
       "path": "tests/test_screen_guide_screens.py",
@@ -2802,7 +2817,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 16
+      "node_count": 22
     },
     {
       "path": "tests/test_screenshot_capability.py",
@@ -3351,7 +3366,7 @@
         "windows"
       ],
       "schedule": "github-actions",
-      "node_count": 57
+      "node_count": 66
     },
     {
       "path": "tests/test_windows_uia_interaction.py",

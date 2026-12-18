@@ -249,8 +249,10 @@ class ActionRunner:
                 raise ActionValidationError(tuple(verification_issues))
             progress.advance(ActionProgressStage.COMPLETE, "Approved application change applied and verified.")
             return ActionRunOutcome(provider.id, capability.type, "applied", preview, result)
-        except Exception:
-            if progress.stage not in {
+        except Exception as exc:
+            if getattr(exc, "user_cancelled", False):
+                progress.advance(ActionProgressStage.CANCELLED, "Application change cancelled; nothing was changed.")
+            elif progress.stage not in {
                 ActionProgressStage.COMPLETE,
                 ActionProgressStage.CANCELLED,
                 ActionProgressStage.FAILED,

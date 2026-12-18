@@ -16,7 +16,9 @@ id so the host can route partial output to the right in-flight call. Events with
 
 Error responses may also contain a ``provider_error`` object with the original
 provider message, status, retry timing and sanitized diagnostic fields. Older
-consumers can continue reading the ``error`` string.
+consumers can continue reading the ``error`` string. ``user_cancelled: true``
+marks a request the user stopped, such as "Cancel send" in the privacy review:
+it ended as asked and is not shown as an error.
 
 Large binary payloads (PCM audio) must NOT be base64'd through here on the hot
 path. Audio paths cross process boundaries; only *paths* cross

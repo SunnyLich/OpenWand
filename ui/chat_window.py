@@ -6828,6 +6828,9 @@ class ChatWindow(QWidget):
         segments = list(self._current_ai_segments)
         if self._current_ai_status_text:
             _merge_display_segments(segments, self._current_ai_status_text, True)
+        if not segments and self._response_state.phase == "cancelled":
+            # Stopped before any text came: say so instead of leaving an empty reply.
+            segments = [(t("Cancelled"), True)]
         self._current_ai_label.setHtml(
             _assistant_segments_to_html(_truncate_segments_for_display(segments))
         )

@@ -18,6 +18,8 @@ class PrivacyFilterError(RuntimeError):
 class PrivacyReviewCanceled(PrivacyFilterError):
     """The user canceled the pre-send privacy review."""
 
+    user_cancelled = True
+
 
 class PrivacyLeakDetected(PrivacyFilterError):
     """Sensitive text remained after scrubbing."""

@@ -9,6 +9,8 @@ from typing import Any
 class PromptInjectionReviewCanceled(RuntimeError):
     """The user canceled a send after a possible prompt injection was found."""
 
+    user_cancelled = True
+
 
 # A trigger only counts when an instruction-like noun appears among its next
 # five words. This deliberately favors a small, explainable rule over broad

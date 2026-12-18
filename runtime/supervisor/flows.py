@@ -2283,7 +2283,12 @@ class FlowController:
                 on_started=on_started,
             )
         except Exception as exc:  # noqa: BLE001 - retain the user's popup for retry
-            log.exception("rewrite annotation generation failed")
+            message = f"Rewrite failed: {self._friendly_error(exc)}"
+            if getattr(exc, "user_cancelled", False):
+                log.info("rewrite annotation cancelled in the review before sending")
+                message = "Cancelled"
+            else:
+                log.exception("rewrite annotation generation failed")
             with self._lock:
                 current = self._rewrite_annotations.get(key)
             if current is request:
@@ -2292,7 +2297,7 @@ class FlowController:
                 self._safe_call(
                     self.ui,
                     "ui.rewrite.annotation.failure",
-                    {"annotation_id": key, "message": f"Rewrite failed: {self._friendly_error(exc)}"},
+                    {"annotation_id": key, "message": message},
                     timeout=30.0,
                 )
             return
@@ -3578,6 +3583,8 @@ class FlowController:
                 idempotency_key=f"{pending.invoked_at_unix_ns}:{capability_type}",
             )
         except Exception as exc:  # noqa: BLE001 - runner owns mutation rollback
+            if self._review_cancelled(exc, gen, f"{product_name} action cancelled. Nothing was changed.", trace=trace):
+                return
             trace.finish("failed", error_type=type(exc).__name__)
             if self._is_current(gen):
                 self._notice(
@@ -3689,6 +3696,10 @@ class FlowController:
                 )
                 output = result.output or reply
         except Exception as exc:  # noqa: BLE001 - isolated failure is user-facing
+            # A script that goes first has already run when the model is asked.
+            text = "Cancelled" if action.run_script_first else f"{action.label} cancelled. Nothing ran."
+            if self._review_cancelled(exc, gen, text):
+                return
             log.exception("action file failed: %s", action.path)
             if self._is_current(gen):
                 self._notice(
@@ -3857,6 +3868,10 @@ class FlowController:
                 generation=gen,
             )
         except Exception as exc:  # noqa: BLE001 - no page mutation occurred
+            if self._review_cancelled(
+                exc, gen, "Browser form action cancelled. Nothing was changed.", progress=progress, trace=trace,
+            ):
+                return
             progress.advance(ActionProgressStage.FAILED, "The form values could not be drafted.")
             trace.finish("failed", failure_stage="model", error_type=type(exc).__name__)
             if self._is_current(gen):
@@ -4258,6 +4273,10 @@ class FlowController:
             )
             preview = CalcActionAdapter().render_preview(plan, snapshot)
         except Exception as exc:  # noqa: BLE001 - keep malformed app state away from paste-back
+            if self._review_cancelled(
+                exc, gen, "Calc action cancelled. Nothing was changed.", progress=progress, trace=trace,
+            ):
+                return
             progress.advance(ActionProgressStage.FAILED, "The Calc action preview could not be prepared.")
             trace.finish("failed", failure_stage="preview_build", error_type=type(exc).__name__)
             self._notice(f"OpenWand couldn't prepare the Calc action preview: {exc}", severity="warning")
@@ -4560,6 +4579,10 @@ class FlowController:
                 generation=gen,
             )
         except Exception as exc:  # noqa: BLE001 - surface route failures without touching the file
+            if self._review_cancelled(
+                exc, gen, f"{editor_label} change cancelled. Nothing was changed.", progress=progress, trace=trace,
+            ):
+                return
             log.exception("code editor action planning failed")
             progress.advance(ActionProgressStage.FAILED, "The code change could not be drafted.")
             trace.finish("failed", failure_stage="model", error_type=type(exc).__name__)
@@ -4805,6 +4828,10 @@ class FlowController:
                 generation=generation,
             )
         except Exception as exc:  # noqa: BLE001 - never touch the editor after a model failure
+            if self._review_cancelled(
+                exc, generation, "VS Code change cancelled. Nothing was changed.", progress=progress, trace=trace,
+            ):
+                return
             progress.advance(ActionProgressStage.FAILED, "The code change could not be drafted.")
             trace.finish("failed", failure_stage="model", error_type=type(exc).__name__)
             if self._is_current(generation):
@@ -5841,6 +5868,10 @@ class FlowController:
                 )
         except Exception as exc:  # noqa: BLE001
             if cancelled():
+                return
+            if getattr(exc, "user_cancelled", False):
+                log.info("chat request cancelled in the review before sending")
+                self._finish_cancelled_chat_reply(request_id)
                 return
             log.exception("chat request failed")
             from core.llm_clients.error_details import from_exception
@@ -7147,8 +7178,13 @@ class FlowController:
         except Exception as exc:  # noqa: BLE001 - surface route/config failures in the UI
             response_activity.set()
             slow_notice_timer.cancel()
-            log.exception("brain query failed after %.2fs", time.monotonic() - query_started)
-            if not self._is_current(gen) or self._reply_bubble_cancelled(gen):
+            review_cancelled = bool(getattr(exc, "user_cancelled", False))
+            if review_cancelled:
+                log.info("query cancelled in the review before sending")
+            else:
+                log.exception("brain query failed after %.2fs", time.monotonic() - query_started)
+            stopped = not self._is_current(gen) or self._reply_bubble_cancelled(gen)
+            if stopped or review_cancelled:
                 if early_chat_index is not None:
                     self._safe_call(
                         self.ui,
@@ -7156,6 +7192,9 @@ class FlowController:
                         {**chat_target(), "text": "", "cancelled": True},
                         timeout=30.0,
                     )
+                if not stopped:
+                    self._safe_call(self.ui, "ui.reply.reset", timeout=30.0)
+                    self._set_idle()
                 return
             from core.llm_clients.error_details import from_exception
             from ui.provider_errors import error_text
@@ -7374,6 +7413,12 @@ class FlowController:
                 generation=gen,
             )
         except Exception as exc:  # noqa: BLE001 - surface route/config failures in the UI
+            if getattr(exc, "user_cancelled", False):
+                log.info("rewrite cancelled in the review before sending")
+                if self._is_current(gen):
+                    self._safe_call(self.ui, "ui.reply.reset", timeout=30.0)
+                    self._set_idle()
+                return
             log.exception("brain rewrite failed")
             if not self._is_current(gen):
                 return
@@ -8078,6 +8123,31 @@ class FlowController:
                 "decision": decision,
             },
         )
+
+    def _review_cancelled(
+        self,
+        exc: Exception,
+        generation: int,
+        text: str,
+        *,
+        progress: Any = None,
+        trace: Any = None,
+    ) -> bool:
+        """End an action whose request the user stopped with "Cancel send".
+
+        Returns False for every real failure, which the caller reports itself.
+        """
+        if not getattr(exc, "user_cancelled", False):
+            return False
+        log.info("action cancelled in the review before sending")
+        if progress is not None:
+            progress.advance(ActionProgressStage.CANCELLED, text)
+        if trace is not None:
+            trace.finish("cancelled", failure_stage="review_decision")
+        if self._is_current(generation):
+            self._notice(text)
+            self._set_idle()
+        return True
 
     def _stt_warming(self) -> bool:
         """True when the STT model isn't loaded/warmed yet, so the next transcribe

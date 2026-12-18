@@ -378,6 +378,23 @@ def test_chat_originated_turn_shares_progress_final_and_errors(qapp, shared_chat
     assert "LATE" not in bubble._full_text and response.status == ""
 
 
+def test_a_message_cancelled_before_sending_leaves_no_error_behind(qapp, shared_chat_surfaces):
+    from ui.chat_window import _MessageTextView
+
+    host, window, bubble = shared_chat_surfaces.host, shared_chat_surfaces.window, shared_chat_surfaces.bubble
+    window._send("Email sam@example.test")
+    _pump_until(qapp, lambda: bool(shared_chat_surfaces.requests))
+    request_id = shared_chat_surfaces.requests[-1]["request_id"]
+    host._chat_done(request_id=request_id, cancelled=True)
+    _pump_until(qapp, lambda: not window._streaming and not host._chat_streams)
+
+    assert [message["role"] for message in host._all_conversations[0]["messages"]] == ["user"]
+    assert window.findChildren(_MessageTextView)[-1].toPlainText().strip() == "Cancelled"
+    assert window._send_btn.isEnabled()
+    assert not bubble.isVisible()
+    assert "error" not in bubble._full_text.lower()
+
+
 @pytest.mark.parametrize("opening", ["open", "hidden", "during_reply"])
 def test_overlay_turn_binds_same_state_and_saves_completion_atomically(qapp, shared_chat_surfaces, opening):
     from ui.chat_window import _MessageTextView
@@ -3557,8 +3574,8 @@ def test_context_disabled_sources_preview_and_os_native_contract_workflow(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """Disabled context does not leak, previews still estimate, and native fakes degrade."""
-    from tests.runtime.test_flows import FakeWorker, caller_config, context_handler, make_flow, query_stream
     from runtime.supervisor import flows as flows_module
+    from tests.runtime.test_flows import FakeWorker, caller_config, context_handler, make_flow, query_stream
 
     # The expected tool lists below are the caller's own; the Windows-only
     # Screen Guide tool is covered by the runtime flow tests.
