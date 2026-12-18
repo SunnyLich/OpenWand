@@ -57,6 +57,9 @@ _FOCUS_GRACE_MS = 200
 _PLAN_WIDTH = 300
 # The bar keeps this far (Qt pixels) from the highlighted control and its instruction.
 _KEEP_CLEAR = 12
+# The ring's line keeps this far from the words next to the highlighted ones and from the window's edge.
+_RING_GAP = 2
+_RING_CORNER = 8
 # After the wheel turns, wait this long for the app to finish scrolling before reading it again.
 _SCROLL_SETTLE_MS = 350
 # When a step's control isn't found, look once more this much later before asking a model:
@@ -226,6 +229,34 @@ def click_area(label: Rect, control: Rect | None) -> Rect:
     pad_x = max(12, height)
     pad_y = max(7, round(height * 0.6))
     return (label[0] - pad_x, label[1] - pad_y, label[2] + pad_x, label[3] + pad_y)
+
+
+def ring_area(label: Rect, window: Rect, others: Sequence[Rect] = ()) -> Rect:
+    """The ring around a label that has no control of its own: room around the words, but never on other words.
+
+    The room follows the text's height, so it looks the same on any display
+    scale, and stays inside ``click_area``: a click inside the ring always
+    counts. ``others`` are the window's other labels. Where one is close, as
+    in a tight list, the ring stops short of it. It also stays in ``window``,
+    so a label at the edge of the screen has a whole ring.
+    """
+    left, top, right, bottom = label
+    height = max(1, bottom - top)
+    pad_x = max(11, round(height * 0.9))
+    pad_y = max(7, int(height * 0.6))
+    for other in others:
+        if other[1] < bottom and other[3] > top:
+            gap = max(other[0] - right, left - other[2])
+            if gap >= 0:
+                pad_x = min(pad_x, max(5, gap - _RING_GAP))
+        elif other[0] < right and other[2] > left:
+            gap = max(other[1] - bottom, top - other[3])
+            if gap >= 0:
+                pad_y = min(pad_y, max(4, gap - _RING_GAP))
+    return (
+        max(left - pad_x, min(left - 4, window[0] + _RING_GAP)), max(top - pad_y, min(top - 4, window[1] + _RING_GAP)),
+        min(right + pad_x, max(right + 4, window[2] - _RING_GAP)), min(bottom + pad_y, max(bottom + 4, window[3] - _RING_GAP)),
+    )
 
 
 def _eye_icon(color: QColor, size: int, ratio: float) -> QPixmap:
@@ -481,11 +512,11 @@ class _Spotlight(QWidget):
             glow = QColor(accent)
             glow.setAlpha(alpha)
             painter.setPen(QPen(glow, width))
-            painter.drawRoundedRect(self.hole, 6, 6)
+            painter.drawRoundedRect(self.hole, _RING_CORNER, _RING_CORNER)
         painter.setPen(QPen(QColor(0, 0, 0, 120), 4))
-        painter.drawRoundedRect(self.hole, 6, 6)
+        painter.drawRoundedRect(self.hole, _RING_CORNER, _RING_CORNER)
         painter.setPen(QPen(accent, 2))
-        painter.drawRoundedRect(self.hole, 6, 6)
+        painter.drawRoundedRect(self.hole, _RING_CORNER, _RING_CORNER)
 
         text, caption = self._caption(self.size())
         painter.setPen(QPen(QColor(colors["border"]), 1))
@@ -1665,16 +1696,18 @@ class ScreenGuide(QObject):
             self._not_found_yet()
             return
         row = self.rows[index]
-        # The instruction keeps off the window's other words, such as the next menu on a menu bar.
-        others = [_logical_rect(other.box) for number, other in enumerate(self.rows) if number != index]
+        # The ring and the instruction keep off the window's other words, such as the next menu on a menu bar.
+        other_words = [other.box for number, other in enumerate(self.rows) if number != index]
+        others = [_logical_rect(other) for other in other_words]
         self.rows = []
         surface = self.surface
         if surface is None:
             return
         left, top, right, bottom = row.box
+        ring = ring_area(row.box, surface.box, other_words)
         # Move the bar off the control before asking Windows what is at that point:
         # otherwise the bar itself is what "covers" it.
-        found = _logical_rect((left - 5, top - 4, right + 5, bottom + 4))
+        found = _logical_rect(ring)
         self._place_dock(_screen_for(found), found)
         if not self.target.accepts_point(surface, (left + right) // 2, (top + bottom) // 2):
             self._show_status(t("The next control is covered."), retry=True)
@@ -1690,7 +1723,7 @@ class ScreenGuide(QObject):
             if label_key(row.text) in expected:
                 instruction = self.steps[self.step]["instruction"]
         control = self.target.control_box(surface, row.box)
-        self.box = control or (left - 5, top - 4, right + 5, bottom + 4)
+        self.box = control or ring
         self.hit = click_area(row.box, control)
         box = _logical_rect(self.box)
         screen = _screen_for(box)

@@ -998,12 +998,12 @@ def test_a_step_is_found_from_the_plan_alone_with_no_model_asked(guide):
 
     _read(guide, ("Home", (10, 30, 50, 46)), ("File", (300, 300, 340, 316)))
 
-    assert sent == [] and guide.box == (295, 296, 345, 320)
+    assert sent == [] and guide.box == (286, 291, 354, 325)
     assert guide.status.text() == "" and not guide.capture_timer.isActive()
     # The same holds for the next step: the label the plan named is on screen, so it is shown at once.
     guide.step = 1
     _read(guide, ("File", (300, 300, 340, 316)), ("Export as...  Ctrl+Shift+E", (300, 340, 470, 356)))
-    assert sent == [] and guide.box == (295, 336, 475, 360)
+    assert sent == [] and guide.box == (286, 331, 484, 365)
 
 
 @windows_qt
@@ -1052,18 +1052,18 @@ def test_back_shows_the_earlier_step_again_and_asks_no_model(guide):
     assert guide.new_plan([{"instruction": "打開「檔案」選單", "labels": ["檔案"]}, *PLAN[1:]])
     assert guide.box is None and guide.capture_timer.isActive()
     _read(guide, menu_bar)
-    assert guide.box == (5, 26, 55, 50) and guide.learned == {0: "檔案"}
+    assert guide.box == (2, 21, 64, 55) and guide.learned == {0: "檔案"}
 
     # On to step 2, found from the plan.
     guide.step = 1
     _read(guide, menu_bar, ("Export", (10, 60, 70, 76)))
-    assert guide.box == (5, 56, 75, 80)
+    assert guide.box == (2, 51, 84, 85)
 
     # Back: step 1 is shown again from what was learned. No model, and nothing leads the user anywhere.
     guide.previous.click()
     assert guide.step == 0
     _read(guide, menu_bar, ("Export", (10, 60, 70, 76)))
-    assert sent == [0] and guide.box == (5, 26, 55, 50) and guide.advance_step
+    assert sent == [0] and guide.box == (2, 21, 64, 55) and guide.advance_step
 
     # Back and forth as often as the user likes: still that one question.
     for _ in range(3):
@@ -1100,7 +1100,7 @@ def test_the_ais_steps_are_shown_where_the_control_is_after_reading_the_window_a
     assert guide.box is None and guide.capture_timer.isActive() and guide.capture_timer.interval() == 0
     # The app scrolled meanwhile: the control is shown where it is now, and no model is asked again.
     _read(guide, ("Datei", (10, 230, 50, 246)))
-    assert guide.box == (5, 226, 55, 250) and sent == [0]
+    assert guide.box == (2, 221, 64, 255) and sent == [0]
 
     # If it has gone altogether, the bar says what to click, in the app's words, and counts down.
     guide._scan()
@@ -1173,7 +1173,7 @@ def test_when_the_ai_says_a_menu_must_be_opened_first_that_becomes_a_step(guide)
     ]
     assert guide.step == 1 and guide.learned == {0: "File"} and guide.count.text().startswith("2 / 3")
     _read(guide, *screen)
-    assert guide.box == (5, 26, 55, 50) and guide.advance_step
+    assert guide.box == (2, 21, 64, 55) and guide.advance_step
 
     # Skip returns to this step on the same screen: the same control is shown, with no question.
     guide.next.click()
@@ -1182,7 +1182,7 @@ def test_when_the_ai_says_a_menu_must_be_opened_first_that_becomes_a_step(guide)
     guide.ask_finished()
     guide.previous.click()
     _read(guide, *screen)
-    assert sent == [1, 2] and guide.step == 1 and guide.box == (5, 26, 55, 50)
+    assert sent == [1, 2] and guide.step == 1 and guide.box == (2, 21, 64, 55)
 
 
 @windows_qt
@@ -1252,6 +1252,27 @@ def test_blank_pictures_are_retried_for_about_two_seconds_then_not_found(guide, 
     assert module._EMPTY_RETRIES * module._EMPTY_RETRY_MS == 2000
     assert results[-1] == ("Open the File menu\nAsking AI in 5 s", False)
     assert not any("allow OpenWand" in text for text, _ in results)
+
+
+@windows_qt
+def test_the_ring_gives_the_words_room_but_keeps_off_other_words(qt_app):
+    from ui.screen_guide import click_area, ring_area
+
+    window = (0, 0, 800, 600)
+    for height in (8, 13, 16, 20, 26, 40):
+        label = (300, 300, 360, 300 + height)
+        ring, clicks = ring_area(label, window), click_area(label, None)
+        # Clear room on every side, and a click anywhere inside the ring counts as the click.
+        assert 300 - ring[0] == ring[2] - 360 >= 11 and 300 - ring[1] == ring[3] - 300 - height >= 7
+        assert clicks[0] <= ring[0] and clicks[1] <= ring[1] and ring[2] <= clicks[2] and ring[3] <= clicks[3]
+    # A tight list or menu bar: the ring stops before the next words instead of crossing them.
+    label = (300, 300, 340, 314)
+    assert ring_area(label, window, [(300, 322, 350, 336)]) == (287, 294, 353, 320)
+    assert ring_area(label, window, [(350, 300, 390, 314)]) == (292, 292, 348, 322)
+    # Words far away, or only diagonally next to it, change nothing.
+    assert ring_area(label, window, [(400, 300, 440, 314), (350, 322, 390, 336)]) == ring_area(label, window)
+    # At the edge of the window the whole ring still shows.
+    assert ring_area((9, 2, 33, 15), (0, 0, 800, 600))[:2] == (2, -2)
 
 
 @windows_qt
@@ -1379,7 +1400,7 @@ def test_replan_reads_the_window_and_starts_the_new_plan_from_its_first_step(gui
     assert guide.step == 0 and [step["labels"] for step in guide.steps] == [["檔案"], ["匯出"]]
     assert guide.count.text().startswith("1 / 2")
     _read(guide, ("檔案", (300, 300, 340, 316)))
-    assert guide.box == (295, 296, 345, 320)
+    assert guide.box == (286, 291, 354, 325)
 
 
 @windows_qt
