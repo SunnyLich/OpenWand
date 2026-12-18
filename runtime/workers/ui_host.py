@@ -4648,6 +4648,9 @@ class QtProtocolHost:
         if unsubscribe is not None:
             unsubscribe()
         self._reply_response = response
+        # The reply to the guide's own question opens in the panel beside its bar, not in the bubble too.
+        # Only a failure does: the panel has nothing to show then.
+        self._reply_in_guide_panel = bool(getattr(self, "_screen_guide_asks_now", False))
         self._reply_attachment_signature = None
         self._reply_response_unsubscribe = response.subscribe(self._render_reply_response)
         self._render_reply_response(response)
@@ -4655,10 +4658,17 @@ class QtProtocolHost:
     def _render_reply_response(self, response: ResponseState) -> None:
         if response is not getattr(self, "_reply_response", None):
             return
+        if bool(getattr(self, "_suppress_prompt_bubble", False)):
+            return
         guide = getattr(self, "_screen_guide", None)
-        if bool(getattr(self, "_suppress_prompt_bubble", False)) or (guide is not None and guide.target is not None):
+        guiding = guide is not None and guide.target is not None
+        in_panel = getattr(self, "_reply_in_guide_panel", False) and not response.response_error
+        if guiding and (in_panel or getattr(self, "_screen_guide_bubble_hidden", False)):
             return
         self._ensure_bubble().sync_response(response)
+        if guiding:
+            # It may have opened, or grown, over what the guide points at.
+            guide.bubble_changed()
         signature = repr(response.attachments)
         if response.attachments and signature != self._reply_attachment_signature:
             self._reply_attachment_signature = signature
@@ -6732,6 +6742,9 @@ class QtProtocolHost:
             self._screen_guide = ScreenGuide(self.emit)
             self._screen_guide.ask_ai = self._screen_guide_ask
             self._screen_guide.open_chat = self._open_screen_guide_chat
+            self._screen_guide.bubble = lambda: self._bubble
+            self._screen_guide.hide_bubble = self._hide_bubble_for_screen_guide
+            self._screen_guide.ended = self._screen_guide_ended
         guide = self._screen_guide
         if guide is None:
             return {"status": "unavailable"} if action == "start" else {}
@@ -6831,7 +6844,11 @@ class QtProtocolHost:
         self._set_active_conversation(idx)
         chat.sync_conversation(idx)
         self._screen_guide_ask_tag = {**tag, "at": time.monotonic()}
-        chat._send(text, context=context)
+        self._screen_guide_asks_now = True
+        try:
+            chat._send(text, context=context)
+        finally:
+            self._screen_guide_asks_now = False
 
     def _start_screen_guide(self, guide: Any, params: dict[str, Any]) -> dict[str, Any]:
         """Warn first when the setting is on, then start the guide; report what happened."""
@@ -6852,33 +6869,24 @@ class QtProtocolHost:
                 guide.release_later()
                 return {"status": "cancelled"}
             never_again = choice == NEVER
-        started = guide.start(target, steps, self._hide_prompt_for_screen_guide)
+        self._screen_guide_bubble_hidden = False
+        started = guide.start(target, steps)
         if not started:
             guide.release_later()
         return {"status": "started" if started else "unavailable", "never_again": never_again}
 
-    def _hide_prompt_for_screen_guide(self) -> Any:
-        """Hide Chat and the reply bubble; return how to show them again."""
-        chat = self._chat if self._chat is not None and self._chat.isVisible() else None
-        bubble = self._bubble if self._bubble is not None and self._bubble.isVisible() else None
-        if chat is not None:
-            chat.hide()
-        if bubble is not None:
-            bubble.hide()
+    def _hide_bubble_for_screen_guide(self) -> None:
+        """The reply bubble is over what the guide needs: keep it away until this guide ends."""
+        self._screen_guide_bubble_hidden = True
+        if self._bubble is not None:
+            self._bubble.hide()
 
-        def restore() -> None:
-            if chat is not None and self._chat is chat:
-                chat.show()
-                chat.raise_()
-            if bubble is not None and self._bubble is bubble:
-                response = getattr(self, "_reply_response", None)
-                if response is not None:
-                    # Replies that arrived during the guide were not drawn.
-                    self._render_reply_response(response)
-                else:
-                    bubble.show()
-
-        return restore
+    def _screen_guide_ended(self) -> None:
+        """Bring back a reply that had to make way, if the user still needs it: it is being written, or it failed."""
+        response = getattr(self, "_reply_response", None)
+        hidden, self._screen_guide_bubble_hidden = getattr(self, "_screen_guide_bubble_hidden", False), False
+        if hidden and response is not None and (not response.terminal or response.response_error):
+            self._render_reply_response(response)
 
     def _privacy_review_request(
         self,

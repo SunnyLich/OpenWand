@@ -619,7 +619,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 66
+      "node_count": 69
     },
     {
       "path": "tests/runtime/test_ui_host_runtime_status.py",
@@ -2802,7 +2802,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 135
+      "node_count": 142
     },
     {
       "path": "tests/test_screen_guide_screens.py",

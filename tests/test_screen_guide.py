@@ -550,7 +550,7 @@ def guide(qt_app, monkeypatch, tmp_path):
 def test_guide_starts_with_the_plan_when_the_app_is_already_active(guide):
     target = _FakeTarget(active=True)
 
-    assert guide.start(target, PLAN, lambda: None)
+    assert guide.start(target, PLAN)
 
     assert guide.shown == ["Looking for the next step…"]
     assert not guide.focus_step and guide.step == 0
@@ -568,7 +568,7 @@ class _ForwardTarget(_FakeTarget):
 def test_guide_brings_the_app_forward_and_shows_the_whole_plan(guide):
     target = _ForwardTarget(active=False)
 
-    assert guide.start(target, PLAN, lambda: None)
+    assert guide.start(target, PLAN)
 
     # No click on the app needed: the guide activated it and went straight to the plan.
     assert guide.shown == ["Looking for the next step…"]
@@ -595,7 +595,7 @@ def test_guide_asks_for_a_click_instead_of_pulling_the_app_forward(guide, name, 
 
     target = _FakeTarget(name, active=False)
 
-    assert guide.start(target, PLAN, lambda: None)
+    assert guide.start(target, PLAN)
     QTest.qWait(300)
 
     assert guide.status.text() == text and guide.status.accessibleName() == text
@@ -618,8 +618,8 @@ def test_guide_skips_the_click_step_when_windows_activates_the_app(guide):
 
     target = _FakeTarget(active=False)
 
-    assert guide.start(target, PLAN, lambda: None)
-    # Windows activates the app right after Chat hides.
+    assert guide.start(target, PLAN)
+    # Windows activates the app a moment later.
     target.active = True
     QTest.qWait(300)
 
@@ -629,7 +629,7 @@ def test_guide_skips_the_click_step_when_windows_activates_the_app(guide):
 
 def _in_review(guide, target):
     """Start a guide on an active app and open a privacy review for the text it is sending the AI."""
-    assert guide.start(target, PLAN, lambda: None)
+    assert guide.start(target, PLAN)
     guide.capture_timer.stop()
     guide.token = "capture-1"
     guide.asking = True
@@ -733,7 +733,7 @@ def test_not_found_says_what_the_step_is_and_mentions_a_covering_window_only_whe
     guide, covered, status,
 ):
     target = _FakeTarget(active=True)
-    guide.start(target, PLAN, lambda: None)
+    guide.start(target, PLAN)
     guide.token = "scan"
     guide.capture_covered = covered
 
@@ -780,7 +780,7 @@ def _find(guide, text, box, *, step=0):
 @windows_qt
 def test_the_bar_is_one_small_row_and_the_plan_opens_only_when_asked(guide):
     target = _FoundTarget(guide)
-    assert guide.start(target, PLAN, lambda: None)
+    assert guide.start(target, PLAN)
 
     # Looking: no line of words, no plan, only the counter showing it is busy.
     assert guide.status.text() == "Looking for the next step…"
@@ -810,7 +810,7 @@ def test_the_bar_is_one_small_row_and_the_plan_opens_only_when_asked(guide):
 @windows_qt
 def test_the_bar_moves_off_the_control_before_asking_what_covers_it(guide):
     target = _FoundTarget(guide)
-    assert guide.start(target, PLAN, lambda: None)
+    assert guide.start(target, PLAN)
     bar = guide.dock.geometry()
     # The control is right under the bar at the bottom centre of the screen.
     control = (bar.center().x() - 20, bar.center().y() - 8, bar.center().x() + 20, bar.center().y() + 8)
@@ -829,7 +829,7 @@ def test_the_bar_moves_off_the_control_before_asking_what_covers_it(guide):
 def test_a_step_that_cannot_be_found_counts_down_to_looking_again_then_offers_retry(guide):
     """The bar says what the step is and when the guide will look again: 5 s, then 10 s, three times."""
     target = _FoundTarget(guide)
-    assert guide.start(target, PLAN, lambda: None)
+    assert guide.start(target, PLAN)
     for wait in (5, 10, 10):
         guide.capture_timer.stop()
         guide.token = "scan"
@@ -873,15 +873,16 @@ def test_the_last_click_says_done_before_the_guide_leaves(guide, monkeypatch):
     import ui.screen_guide as module
 
     monkeypatch.setattr(module, "_DONE_MS", 60)
-    restored = []
+    ended = []
+    guide.ended = lambda: ended.append(True)
     target = _FoundTarget(guide)
-    assert guide.start(target, PLAN, lambda: lambda: restored.append(True))
+    assert guide.start(target, PLAN)
     guide.step = 2
     _find(guide, "Save", (300, 300, 340, 316), step=2)
 
     guide._advance()
 
-    assert guide.done and guide.target is target and restored == []
+    assert guide.done and guide.target is target and ended == []
     assert guide.status.text() == "Done" and not guide.notice.isHidden()
     assert guide.count.text() == "✓" and guide.count.accessibleName() == "Done"
     assert not guide.next.isEnabled() and not guide.previous.isEnabled() and guide.retry.isHidden()
@@ -889,13 +890,13 @@ def test_the_last_click_says_done_before_the_guide_leaves(guide, monkeypatch):
 
     QTest.qWait(200)
 
-    assert guide.target is None and not guide.done and guide.dock.isHidden() and restored == [True]
+    assert guide.target is None and not guide.done and guide.dock.isHidden() and ended == [True]
 
 
 @windows_qt
 def test_skipping_the_last_step_ends_the_guide_without_saying_done(guide):
     target = _FoundTarget(guide)
-    assert guide.start(target, PLAN, lambda: None)
+    assert guide.start(target, PLAN)
     guide.step = 2
 
     guide.next.click()
@@ -909,7 +910,7 @@ def test_scrolling_the_app_reads_the_window_again_without_moving_on(guide, point
     import ui.screen_guide as module
 
     target = _FoundTarget(guide, pointer)
-    assert guide.start(target, PLAN, lambda: None)
+    assert guide.start(target, PLAN)
     _find(guide, "File", (300, 300, 340, 316))
     assert guide.box is not None
     guide.seen = ["File"]
@@ -994,7 +995,7 @@ def test_a_step_is_found_from_the_plan_alone_with_no_model_asked(guide):
     """The model thought the whole route through up front; a step then waits only for the window to be read."""
     sent = []
     guide.ask_ai = lambda question: sent.append(question) is None
-    assert guide.start(_FoundTarget(guide), PLAN, lambda: None)
+    assert guide.start(_FoundTarget(guide), PLAN)
 
     _read(guide, ("Home", (10, 30, 50, 46)), ("File", (300, 300, 340, 316)))
 
@@ -1012,7 +1013,7 @@ def test_a_step_that_is_not_on_screen_is_looked_for_twice_before_a_model_is_aske
     guide.ask_ai = lambda question: sent.append((question["kind"], question["rows"], question["step"])) is None
     forgot = []
     guide.ocr.forget_app = lambda: forgot.append(True)
-    assert guide.start(_FoundTarget(guide), PLAN, lambda: None)
+    assert guide.start(_FoundTarget(guide), PLAN)
     guide.executor.submit(lambda: None).result(timeout=5)
     forgot.clear()
 
@@ -1041,7 +1042,7 @@ def test_back_shows_the_earlier_step_again_and_asks_no_model(guide):
     """Back only shows the step. The words it was found under are remembered, whatever the plan called it."""
     sent = []
     guide.ask_ai = lambda question: sent.append(question["step"]) is None
-    assert guide.start(_FoundTarget(guide), PLAN, lambda: None)
+    assert guide.start(_FoundTarget(guide), PLAN)
     menu_bar = ("檔案", (10, 30, 50, 46))
 
     # Step 1: the app is in Chinese and the plan says "File", so the AI is asked, once.
@@ -1091,7 +1092,7 @@ def test_the_ais_steps_are_shown_where_the_control_is_after_reading_the_window_a
     """The AI takes a moment; the window may have moved on. The highlight follows a fresh reading."""
     sent = []
     guide.ask_ai = lambda question: sent.append(question["step"]) is None
-    assert guide.start(_FoundTarget(guide), PLAN, lambda: None)
+    assert guide.start(_FoundTarget(guide), PLAN)
     _read(guide, ("Datei", (10, 30, 50, 46)))
     _read(guide, ("Datei", (10, 30, 50, 46)))
     assert guide.new_plan([{"instruction": "Open the Datei menu", "labels": ["Datei"]}])
@@ -1113,7 +1114,7 @@ def test_the_ais_steps_are_shown_where_the_control_is_after_reading_the_window_a
 def test_back_and_skip_do_not_ask_a_model_again_about_the_same_screen(guide):
     sent = []
     guide.ask_ai = lambda question: sent.append(question["step"]) is None
-    assert guide.start(_FoundTarget(guide), PLAN, lambda: None)
+    assert guide.start(_FoundTarget(guide), PLAN)
     unknown = ("Archivo", (10, 30, 50, 46))
 
     def look():
@@ -1155,7 +1156,7 @@ def test_back_and_skip_do_not_ask_a_model_again_about_the_same_screen(guide):
 def test_when_the_ai_says_a_menu_must_be_opened_first_that_becomes_a_step(guide):
     sent = []
     guide.ask_ai = lambda question: sent.append(question["step"]) is None
-    assert guide.start(_FoundTarget(guide), PLAN, lambda: None)
+    assert guide.start(_FoundTarget(guide), PLAN)
     guide.step = 1
     guide.learned = {0: "File"}
     screen = [("Datei", (10, 30, 50, 46)), ("Hilfe", (70, 30, 110, 46))]
@@ -1187,7 +1188,7 @@ def test_when_the_ai_says_a_menu_must_be_opened_first_that_becomes_a_step(guide)
 
 @windows_qt
 def test_the_ais_steps_after_the_guide_ended_are_not_used(guide):
-    assert guide.start(_FoundTarget(guide), PLAN, lambda: None)
+    assert guide.start(_FoundTarget(guide), PLAN)
     guide.stop()
 
     assert guide.new_plan(PLAN) is False
@@ -1197,7 +1198,7 @@ def test_the_ais_steps_after_the_guide_ended_are_not_used(guide):
 @windows_qt
 def test_with_no_chat_to_ask_in_the_bar_says_what_the_step_is(guide):
     guide.ask_ai = lambda _question: False
-    assert guide.start(_FoundTarget(guide), PLAN, lambda: None)
+    assert guide.start(_FoundTarget(guide), PLAN)
 
     _read(guide, ("Archivo", (10, 30, 50, 46)))
     _read(guide, ("Archivo", (10, 30, 50, 46)))
@@ -1224,7 +1225,7 @@ def test_blocked_only_when_the_apps_display_affinity_says_so(guide, monkeypatch,
     import ui.screen_guide as module
 
     target = _FakeTarget(name, active=True, blocked=True)
-    guide.start(target, PLAN, lambda: None)
+    guide.start(target, PLAN)
 
     def grab(*_args):
         raise AssertionError("a window that excludes itself from capture is not captured")
@@ -1241,7 +1242,7 @@ def test_blank_pictures_are_retried_for_about_two_seconds_then_not_found(guide, 
     from core.platform.windows_screen_guide import Frame
 
     target = _FakeTarget(active=True)
-    guide.start(target, PLAN, lambda: None)
+    guide.start(target, PLAN)
     blank = Frame(pixel * 64, (8, 8), (100, 100), (1.0, 1.0))
     monkeypatch.setattr(module, "grab", lambda _surface, _covered=(): blank)
     monkeypatch.setattr(guide.ocr, "recognize", lambda _frame, english=True: [])
@@ -1252,6 +1253,142 @@ def test_blank_pictures_are_retried_for_about_two_seconds_then_not_found(guide, 
     assert module._EMPTY_RETRIES * module._EMPTY_RETRY_MS == 2000
     assert results[-1] == ("Open the File menu\nAsking AI in 5 s", False)
     assert not any("allow OpenWand" in text for text, _ in results)
+
+
+@pytest.fixture
+def bubble(guide):
+    """OpenWand's reply bubble: a window on top of the app that the guide can ask to have taken away."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QWidget
+
+    window = QWidget()
+    window.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint)
+    window.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+    window.setGeometry(400, 100, 200, 100)
+    window.show()
+    guide.bubble = lambda: window
+    guide.hide_bubble = window.hide
+    yield window
+    window.close()
+
+
+@windows_qt
+def test_the_reply_bubble_stays_up_during_a_guide_and_its_words_are_not_read(guide, bubble, monkeypatch):
+    import ui.screen_guide as module
+    from core.platform.windows_screen_guide import Frame
+
+    blanked = []
+
+    def grab(_surface, covered=()):
+        blanked.append(list(covered))
+        return Frame(b"\x00\x00\x00\xff" * 64, (8, 8), (0, 0), (1.0, 1.0))
+
+    monkeypatch.setattr(module, "grab", grab)
+    monkeypatch.setattr(guide.ocr, "recognize", lambda _frame, english=True: [])
+    target = _FoundTarget(guide)
+    target.covered_areas = lambda _surface: [(1, 2, 3, 4)]
+    assert guide.start(target, PLAN)
+    # The tests' windows have no place on the real screen, so give each one its own.
+    on_screen = (400, 100, 600, 200)
+    monkeypatch.setattr(
+        module, "native_window_rect", lambda hwnd: on_screen if hwnd == int(bubble.winId()) else (0, 0, 0, 0),
+    )
+
+    _capture_once(guide, target)
+    assert bubble.isVisible() and blanked == [[(1, 2, 3, 4), on_screen]]
+
+    # A click on it is not a click in the app.
+    assert guide._on_dock((on_screen[0] + 20, on_screen[1] + 20))
+    assert not guide._on_dock((on_screen[0] - 20, on_screen[1] - 20))
+
+    # Found somewhere else: the bubble can stay.
+    _find(guide, "File", (20, 600, 60, 616))
+    assert guide.box is not None and bubble.isVisible()
+
+    bubble.hide()
+    _capture_once(guide, target)
+    assert blanked[-1] == [(1, 2, 3, 4)]
+
+
+@windows_qt
+def test_the_reply_bubble_makes_way_for_what_the_guide_points_at(guide, bubble):
+    target = _FoundTarget(guide)
+    assert guide.start(target, PLAN)
+    at = bubble.geometry()
+
+    # The control is under the bubble.
+    _find(guide, "File", (at.left() + 20, at.top() + 20, at.left() + 60, at.top() + 36))
+    assert guide.box is not None and not bubble.isVisible()
+
+    # The control is clear of it, and then the reply grows over it.
+    guide._scan()
+    bubble.show()
+    _find(guide, "File", (20, 600, 60, 616))
+    assert bubble.isVisible()
+    guide.bubble_changed()
+    assert bubble.isVisible()
+    bubble.setGeometry(0, 560, 300, 100)
+    guide.bubble_changed()
+    assert not bubble.isVisible()
+
+
+@windows_qt
+def test_a_step_that_is_not_found_is_looked_for_under_the_reply_bubble(guide, bubble):
+    sent = []
+    guide.ask_ai = lambda question: sent.append(question["kind"]) is None
+    assert guide.start(_FoundTarget(guide), PLAN)
+
+    # The menu may still be opening: the bubble stays for the second look.
+    _read(guide, ("Home", (10, 30, 50, 46)))
+    assert bubble.isVisible() and guide.capture_timer.isActive()
+    # Still nothing: look once more without the bubble, and only then ask the AI.
+    _read(guide, ("Home", (10, 30, 50, 46)))
+    assert not bubble.isVisible() and guide.capture_timer.isActive() and sent == []
+    _read(guide, ("Home", (10, 30, 50, 46)))
+    assert sent == ["find"]
+
+
+@windows_qt
+def test_an_empty_picture_is_looked_for_under_the_reply_bubble_too(guide, bubble):
+    import ui.screen_guide as module
+
+    assert guide.start(_FoundTarget(guide), PLAN)
+    for _ in range(module._EMPTY_RETRIES):
+        _read(guide)
+        assert bubble.isVisible() and guide.capture_timer.isActive()
+    _read(guide)
+    assert not bubble.isVisible() and guide.capture_timer.isActive()
+
+
+@windows_qt
+def test_a_bubble_beside_the_app_stays_when_a_step_is_not_found(guide, bubble):
+    sent = []
+    guide.ask_ai = lambda question: sent.append(question["kind"]) is None
+    assert guide.start(_FoundTarget(guide), PLAN)
+    bubble.move(guide.target.box()[2] + 50, 100)
+    _read(guide, ("Home", (10, 30, 50, 46)))
+    _read(guide, ("Home", (10, 30, 50, 46)))
+    assert bubble.isVisible() and sent == ["find"]
+
+
+@windows_qt
+def test_a_click_on_the_reply_bubble_goes_back_to_the_app_instead_of_pausing(guide, bubble, monkeypatch):
+    import ui.screen_guide as module
+
+    target = _ForwardTarget(active=True)
+    assert guide.start(target, PLAN)
+    guide.capture_timer.stop()
+    active = [bubble]
+    monkeypatch.setattr(module.QApplication, "activeWindow", staticmethod(lambda: active[0]))
+
+    target.active = False
+    guide._tick()
+    assert target.active and not guide.paused
+
+    # Any other window in front, Chat included, still pauses the guide.
+    target.active, active[0] = False, None
+    guide._tick()
+    assert guide.paused and not target.active
 
 
 @windows_qt
@@ -1364,7 +1501,7 @@ def test_reading_a_window_loads_no_heavy_native_module_and_never_waits_on_stdin(
 def test_replan_is_always_there_and_greyed_out_while_the_ai_is_asked(guide):
     sent = []
     guide.ask_ai = lambda question: sent.append(question["kind"]) is None
-    assert guide.start(_FoundTarget(guide), PLAN, lambda: None)
+    assert guide.start(_FoundTarget(guide), PLAN)
     assert guide.replan.isVisible() and guide.replan.isEnabled()
 
     # The step is not on screen: after a second look the AI is asked, and Replan waits.
@@ -1381,7 +1518,7 @@ def test_replan_is_always_there_and_greyed_out_while_the_ai_is_asked(guide):
 def test_replan_reads_the_window_and_starts_the_new_plan_from_its_first_step(guide):
     sent = []
     guide.ask_ai = lambda question: sent.append(question) is None
-    assert guide.start(_FoundTarget(guide), PLAN, lambda: None)
+    assert guide.start(_FoundTarget(guide), PLAN)
     _read(guide, ("File", (300, 300, 340, 316)))
     guide.step = 1
 
@@ -1406,7 +1543,7 @@ def test_replan_reads_the_window_and_starts_the_new_plan_from_its_first_step(gui
 @windows_qt
 def test_when_the_ai_cannot_make_a_new_plan_the_old_one_stays(guide):
     guide.ask_ai = lambda _question: True
-    assert guide.start(_FoundTarget(guide), PLAN, lambda: None)
+    assert guide.start(_FoundTarget(guide), PLAN)
     guide.replan.click()
     _read(guide, ("Home", (10, 30, 50, 46)))
 
@@ -1420,7 +1557,7 @@ def test_when_the_ai_cannot_make_a_new_plan_the_old_one_stays(guide):
 
 @windows_qt
 def test_the_bar_says_what_to_do_first_and_what_the_guide_does_dimmer_below(guide):
-    assert guide.start(_FoundTarget(guide), PLAN, lambda: None)
+    assert guide.start(_FoundTarget(guide), PLAN)
     guide._show_status("Open the File menu\nAsking AI in 5 s", retry=True)
 
     assert guide.status.main.text() == "Open the File menu"
@@ -1438,7 +1575,7 @@ def test_the_bar_says_what_to_do_first_and_what_the_guide_does_dimmer_below(guid
 def test_after_going_back_skip_becomes_next_and_asks_no_ai(guide):
     sent = []
     guide.ask_ai = lambda question: sent.append(question) is None
-    assert guide.start(_FoundTarget(guide), PLAN, lambda: None)
+    assert guide.start(_FoundTarget(guide), PLAN)
     assert guide.next.text() == "Skip"
     _find(guide, "File", (300, 300, 340, 316))
     guide._advance()
@@ -1498,7 +1635,7 @@ def _ask_on_step_two(guide):
     """Start the guide on its second step, whose control isn't on screen, so the AI is asked."""
     sent = []
     guide.ask_ai = lambda question: sent.append(question["step"]) is None
-    assert guide.start(_FoundTarget(guide), PLAN, lambda: None)
+    assert guide.start(_FoundTarget(guide), PLAN)
     guide.step = 1
     guide.learned = {0: "File"}
     screen = [("Datei", (10, 30, 50, 46)), ("Hilfe", (70, 30, 110, 46))]

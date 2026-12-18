@@ -143,6 +143,12 @@ def test_dock_sits_at_the_bottom_of_the_screen_and_moves_up_only_off_the_control
     # Once at the top it stays there, rather than hopping back for the next lookup.
     assert dock_position(size, area, at_top=True) == high
     assert dock_position(size, area, near=QRectF(area.center().x() - 40, area.top() + 10, 80, 30), at_top=True) == low
+    # It also keeps off the reply bubble, unless the other side is needed for the control.
+    bubble = QRectF(area.center().x() - 60, area.bottom() - 140, 400, 120)
+    assert dock_position(size, area, bubble=bubble) == high
+    assert dock_position(size, area, bubble=bubble.translated(400, 0)) == low
+    at_the_top = QRectF(area.center().x() - 40, area.top() + 10, 80, 30)
+    assert dock_position(size, area, near=at_the_top, bubble=bubble) == low
 
 
 @pytest.mark.parametrize(("hole", "expected"), [

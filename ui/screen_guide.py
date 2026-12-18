@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
+    QApplication,
     QDialog,
     QFrame,
     QGridLayout,
@@ -51,7 +52,7 @@ _FLOATING = (
 )
 # Drop the Windows OCR engines (about 13 MB) when no guide has run for this long.
 _OCR_IDLE_MS = 120_000
-# How long Windows gets to activate the app after Chat hides before the guide asks for a click.
+# How long Windows gets to activate the app before the guide asks for a click.
 _FOCUS_GRACE_MS = 200
 # The widest the step bar's text gets: a status line, or the plan when the user opens it.
 _PLAN_WIDTH = 300
@@ -154,13 +155,16 @@ def prompt_position(size: QSize, box: Rect | None, screens: Sequence | None = No
     return QPoint(x, y)
 
 
-def dock_position(size: QSize, area: QRect, near: QRectF | None = None, *, at_top: bool = False) -> QPoint:
+def dock_position(
+    size: QSize, area: QRect, near: QRectF | None = None, *, at_top: bool = False, bubble: QRectF | None = None,
+) -> QPoint:
     """Top-left for the step bar: centred at the bottom of the screen's free area.
 
     It moves to the top only when it would sit on ``near`` (the highlighted
     control and its instruction, in Qt screen coordinates), and otherwise
     stays on the side it is already on (``at_top``). A control that is merely
-    low on the screen, off to one side, does not move it.
+    low on the screen, off to one side, does not move it. It also keeps off
+    OpenWand's reply ``bubble`` when the other side is free.
     """
     x = area.center().x() - size.width() // 2
     bottom = area.bottom() - size.height() - 15
@@ -172,7 +176,12 @@ def dock_position(size: QSize, area: QRect, near: QRectF | None = None, *, at_to
         room = near.adjusted(-_KEEP_CLEAR, -_KEEP_CLEAR, _KEEP_CLEAR, _KEEP_CLEAR)
         return not QRectF(x, y, size.width(), size.height()).intersects(room)
 
+    def off_bubble(y: int) -> bool:
+        return bubble is None or not QRectF(x, y, size.width(), size.height()).intersects(bubble)
+
     first, second = (top, bottom) if at_top else (bottom, top)
+    if clear(first) and clear(second):
+        return QPoint(x, first if off_bubble(first) or not off_bubble(second) else second)
     return QPoint(x, first if clear(first) or not clear(second) else second)
 
 
@@ -1108,7 +1117,13 @@ class ScreenGuide(QObject):
         # The built-in first step that asks the user to click the app.
         self.focus_step = False
         self.app_name = ""
-        self.restore_prompt: Callable[[], None] | None = None
+        # OpenWand's reply bubble stays on the screen during a guide, so the user sees what the
+        # AI said about it. Both are set by the UI worker: where the bubble is, and how to take it
+        # away when it is over something the guide needs.
+        self.bubble: Callable[[], QWidget | None] = lambda: None
+        self.hide_bubble: Callable[[], None] = lambda: None
+        # Called when a guide ends. Set by the UI worker.
+        self.ended: Callable[[], None] = lambda: None
         self._prewarm = None
         self._apply_theme()
 
@@ -1224,7 +1239,7 @@ class ScreenGuide(QObject):
             return None
         return target if target.alive() else None
 
-    def start(self, target: WindowTarget, plan: object, hide_prompt: Callable[[], Callable[[], None] | None]) -> bool:
+    def start(self, target: WindowTarget, plan: object) -> bool:
         """Start guiding: bring the app to the front, then show the plan's first step.
 
         The user needn't click the app first: the guide restores and activates
@@ -1234,8 +1249,7 @@ class ScreenGuide(QObject):
         steps = read_plan(plan)
         if not steps or not target.alive():
             return False
-        earlier, self.restore_prompt = self.restore_prompt, None
-        self.stop(restore=False)
+        self.stop()
         # While OpenWand's prompt still has focus, Windows lets it hand focus to the app.
         bring_forward = getattr(target, "bring_forward", None)
         if callable(bring_forward):
@@ -1243,9 +1257,6 @@ class ScreenGuide(QObject):
                 bring_forward()
             except Exception:
                 log.warning("Screen guide could not bring the app to the front", exc_info=True)
-        hidden = hide_prompt()
-        # A guide that replaces another keeps the first one's way back to Chat.
-        self.restore_prompt = earlier or hidden
         self.idle_timer.stop()
         self.target = target
         self.app_name = target.name
@@ -1279,8 +1290,8 @@ class ScreenGuide(QObject):
         if target.surface() is not None:
             self._scan()
         else:
-            # Windows may still be activating the app after Chat hid; give it a
-            # moment before asking the user to click it.
+            # Windows may still be activating the app; give it a moment before
+            # asking the user to click it.
             self.paused = True
             self.focus_step = True
             QTimer.singleShot(_FOCUS_GRACE_MS, lambda: self._ask_for_focus(target))
@@ -1311,7 +1322,7 @@ class ScreenGuide(QObject):
         self.pending = None
         self.shade.hide()
 
-    def stop(self, restore: bool = True) -> None:
+    def stop(self) -> None:
         running = self.target is not None
         self.timer.stop()
         self.clicks.stop()
@@ -1334,15 +1345,11 @@ class ScreenGuide(QObject):
         self.reply.hide()
         if running:
             self.idle_timer.start()
-        back, self.restore_prompt = self.restore_prompt, None
-        if restore and back is not None:
-            try:
-                back()
-            except Exception:
-                log.warning("Could not show OpenWand again after the screen guide", exc_info=True)
+            self.ended()
 
     def close(self) -> None:
-        self.stop(restore=False)
+        self.ended = lambda: None
+        self.stop()
         self.idle_timer.stop()
         self.executor.submit(self.ocr.close)
         self.executor.shutdown(wait=False)
@@ -1406,7 +1413,11 @@ class ScreenGuide(QObject):
         self.dock.layout().activate()
         self.dock.adjustSize()
         area = screen.availableGeometry()
-        position = dock_position(self.dock.size(), area, near, at_top=self.dock_top)
+        bubble = self._visible_bubble()
+        position = dock_position(
+            self.dock.size(), area, near, at_top=self.dock_top,
+            bubble=QRectF(bubble.frameGeometry()) if bubble is not None else None,
+        )
         self.dock_top = position.y() < area.center().y()
         self.dock.move(position)
         self.dock.show()
@@ -1497,6 +1508,38 @@ class ScreenGuide(QObject):
                 return True
         return False
 
+    def _visible_bubble(self) -> QWidget | None:
+        bubble = self.bubble()
+        return bubble if bubble is not None and bubble.isVisible() else None
+
+    def _bubble_areas(self) -> list[Rect]:
+        """Where the reply bubble is on the screen: its words are not the app's."""
+        bubble = self._visible_bubble()
+        if bubble is None:
+            return []
+        try:
+            return [native_window_rect(int(bubble.winId()))]
+        except (AttributeError, OSError):
+            return []
+
+    def _clear_bubble(self, area: QRectF) -> bool:
+        """Take the reply bubble away if it is over ``area``: the guide needs that spot more. The reply is in Chat."""
+        bubble = self._visible_bubble()
+        if bubble is None or not QRectF(bubble.frameGeometry()).intersects(area):
+            return False
+        self.hide_bubble()
+        return True
+
+    def bubble_changed(self) -> None:
+        """The reply bubble opened or grew: keep it off what the guide points at, and the bar off the bubble."""
+        if self.target is None:
+            return
+        if self.keep_clear is not None:
+            self._clear_bubble(self.keep_clear)
+        bubble = self._visible_bubble()
+        if bubble is not None and self.dock.isVisible() and bubble.frameGeometry().intersects(self.dock.geometry()):
+            self._place_dock(None, self.keep_clear)
+
     def _read_pixels(self, target: WindowTarget, surface: Surface, *, hidden: bool = False) -> None:
         if target is not self.target or self.surface != surface or self.capture_timer.isActive():
             return
@@ -1513,8 +1556,8 @@ class ScreenGuide(QObject):
                 self._show_status(t("This app doesn't allow OpenWand to read its window."))
             return
         try:
-            # Read only the app: other windows on top of it are blanked first.
-            frame = grab(surface, target.covered_areas(surface))
+            # Read only the app: other windows on top of it are blanked first, and so is the reply bubble.
+            frame = grab(surface, [*target.covered_areas(surface), *self._bubble_areas()])
         except Exception:
             log.warning("Screen guide could not capture the foreground window")
             if not self._try_again():
@@ -1559,7 +1602,7 @@ class ScreenGuide(QObject):
             # A blank picture: the app may be drawing, loading, minimizing or
             # simply dark or empty. Look again before giving up; it is not
             # "blocked" unless the app's display affinity says so.
-            if not self._try_again():
+            if not (self._try_again() or (self._uncover() and self._try_again())):
                 self._not_found_yet()
             return
         self.empty_tries = 0
@@ -1579,9 +1622,10 @@ class ScreenGuide(QObject):
             self.seen = texts
             self.result(token, local)
             return
-        if not self.reread:
+        if not self.reread or self._uncover():
             # The menu may still be opening, or the reader took this window for the wrong
             # language. Looking again costs a fraction of a second; a model costs seconds.
+            # If it isn't there the second time either, it may be under the reply bubble.
             self.reread = True
             self.executor.submit(self.ocr.forget_app)
             self.capture_timer.start(_REREAD_MS)
@@ -1602,6 +1646,10 @@ class ScreenGuide(QObject):
         # a renamed menu). Ask the AI in the chat, with the text just read.
         self.ask_again = False
         self._ask("find", texts)
+
+    def _uncover(self) -> bool:
+        """Take the reply bubble off the window being read. True when it was there, so it is worth looking again."""
+        return self.surface is not None and self._clear_bubble(_logical_rect(self.surface.box))
 
     def _ask(self, kind: str, texts: list[str]) -> None:
         """Ask the AI in the chat the guide came from, with the window's text.
@@ -1709,6 +1757,7 @@ class ScreenGuide(QObject):
         # otherwise the bar itself is what "covers" it.
         found = _logical_rect(ring)
         self._place_dock(_screen_for(found), found)
+        self._clear_bubble(found)
         if not self.target.accepts_point(surface, (left + right) // 2, (top + bottom) // 2):
             self._show_status(t("The next control is covered."), retry=True)
             return
@@ -1732,6 +1781,7 @@ class ScreenGuide(QObject):
             self.hit = None
             return
         caption = self.shade.display(box, instruction, screen, self.step + 1, others)
+        self._clear_bubble(box.united(caption))
         self._show_status("", box.united(caption))
 
     def _try_again(self) -> bool:
@@ -1925,11 +1975,19 @@ class ScreenGuide(QObject):
             self._scan()
 
     def _on_dock(self, point: tuple[int, int]) -> bool:
-        """Whether the point is on the bar or the reply panel: clicks there are not clicks in the app."""
+        """Whether the point is on one of the guide's windows or the reply bubble: not a click in the app."""
         return any(
             window.isVisible() and _inside(native_window_rect(int(window.winId())), point)
-            for window in (self.dock, self.reply)
+            for window in (self.dock, self.reply, self.bubble()) if window is not None
         )
+
+    def _back_from_bubble(self, target: WindowTarget) -> bool:
+        """After a click on the reply bubble, put the app back in front instead of pausing the guide."""
+        bubble = self.bubble()
+        if bubble is None or QApplication.activeWindow() is not bubble:
+            return False
+        # A right-click menu on the bubble is still open: leave it alone.
+        return QApplication.activePopupWidget() is not None or target.bring_forward()
 
     def _mouse_events(self, target: WindowTarget) -> list[tuple[bool, tuple[int, int]]]:
         if self.clicks.running:
@@ -1974,7 +2032,7 @@ class ScreenGuide(QObject):
         if surface is None:
             if not target.alive():
                 self.stop()
-            elif not self.capture_timer.isActive():
+            elif not self.capture_timer.isActive() and not self._back_from_bubble(target):
                 self._pause()
             return
         if self.paused:

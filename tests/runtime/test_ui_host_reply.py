@@ -117,6 +117,113 @@ def test_suppressed_prompt_presentation_skips_only_reply_bubble() -> None:
     assert bubble.cleared == 1
 
 
+def _guided_host():
+    """A host with a guide on the screen; its bubble notes each reply it is given."""
+    from types import SimpleNamespace
+
+    from runtime.workers.ui_host import QtProtocolHost
+
+    class Bubble:
+        def __init__(self) -> None:
+            self.shown = []
+            self.hidden = 0
+
+        def sync_response(self, response) -> None:
+            self.shown.append(response.response_error or response.reply_text)
+
+        def hide(self) -> None:
+            self.hidden += 1
+
+    host = QtProtocolHost.__new__(QtProtocolHost)
+    host._bubble = bubble = Bubble()
+    host._ensure_bubble = lambda: bubble  # type: ignore[method-assign]
+    checked = []
+    host._screen_guide = SimpleNamespace(
+        target=object(), session="guide-1", bubble_changed=lambda: checked.append(True), ask_finished=lambda: None,
+    )
+    return host, bubble, checked
+
+
+def test_the_reply_shows_during_a_screen_guide_and_not_again_after_it() -> None:
+    from ui.response_state import ResponseState
+
+    host, bubble, checked = _guided_host()
+    response = ResponseState()
+    host._bind_reply_response(response)
+    response.feed({"text": "The steps are on your screen."})
+
+    # Each time it is drawn the guide checks that it is not in the way.
+    assert bubble.shown[-1] == "The steps are on your screen." and len(checked) == len(bubble.shown)
+
+    response.set_final("The steps are on your screen.")
+    response.finish()
+    drawn = len(bubble.shown)
+    host._screen_guide.target = None
+    host._screen_guide_ended()
+    assert len(bubble.shown) == drawn and bubble.hidden == 0
+
+
+def test_a_reply_that_made_way_for_the_guide_comes_back_only_if_still_needed() -> None:
+    from ui.response_state import ResponseState
+
+    for ending, back in (("complete", False), ("writing", True), ("failed", True)):
+        host, bubble, _checked = _guided_host()
+        response = ResponseState()
+        host._bind_reply_response(response)
+        response.feed({"text": "The steps"})
+        host._hide_bubble_for_screen_guide()
+        drawn = len(bubble.shown)
+        assert bubble.hidden == 1
+        response.feed({"text": " are on your screen."})
+        if ending == "complete":
+            response.set_final("The steps are on your screen.")
+            response.finish()
+        elif ending == "failed":
+            response.fail("The provider stopped.")
+        # Out of the guide's way until it ends.
+        assert len(bubble.shown) == drawn
+
+        host._screen_guide.target = None
+        host._screen_guide_ended()
+        assert (len(bubble.shown) > drawn) is back, ending
+
+
+def test_the_answer_to_the_guides_own_question_is_not_in_the_bubble_too() -> None:
+    from ui.response_state import ResponseState
+
+    host, bubble, _checked = _guided_host()
+    sent = []
+
+    class Chat:
+        _streaming = False
+
+        def sync_conversation(self, _idx) -> None:
+            pass
+
+        def _send(self, text, *, context="") -> None:
+            response = ResponseState()
+            sent.append(response)
+            host._bind_chat_response(response)
+
+    host._chat = Chat()
+    host._all_conversations = [{"id": "origin", "messages": []}]
+    host._set_active_conversation = lambda _idx: None  # type: ignore[method-assign]
+    tag = {"conversation_id": "origin", "kind": "find", "session": "guide-1"}
+
+    host._send_screen_guide_question(tag, "question", "context", 0.0)
+    sent[0].feed({"text": "It is called Datei here."})
+    assert bubble.shown == []
+    # Why there is no answer is worth saying.
+    sent[0].fail("The provider stopped.")
+    assert len(bubble.shown) == 1
+
+    # A message the user writes during the guide is answered in the bubble as usual.
+    own = ResponseState()
+    host._bind_chat_response(own)
+    own.feed({"text": "Yes."})
+    assert bubble.shown[-1] == "Yes."
+
+
 def test_begin_overlay_conversation_targets_the_persisted_chat() -> None:
     from runtime.workers.ui_host import QtProtocolHost
 
