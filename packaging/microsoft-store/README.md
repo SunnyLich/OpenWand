@@ -34,6 +34,8 @@ status must be checked in Partner Center.
 Keep submitted version entries and their bytes unchanged while Store submissions
 use them. A new installer requires a new versioned path. Pages has a 1 GB site
 limit; move retained installers to a dedicated CDN before exceeding that limit.
+Three installers fit and four do not. Before adding a version, remove the oldest
+entry once the Store serves a newer one.
 
 ## Preparing the next submission
 
