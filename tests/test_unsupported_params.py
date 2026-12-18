@@ -5,6 +5,8 @@ GPT-5-family / reasoning models reject any non-default sampling value with an
 route must recognise that and drop the parameter (falling back to the model
 default) instead of failing the whole request.
 """
+import pytest
+
 from core.llm_clients.client import (
     _apply_max_output,
     _apply_sampling,
@@ -198,8 +200,12 @@ def test_stream_openai_compat_plain_self_heals(monkeypatch):
     assert "temperature" not in calls[1]   # retry dropped it
 
 
-def test_gemini_requests_carry_the_reasoning_effort(monkeypatch):
-    """Gemini thinks at its default depth, slowly, unless the request names an effort."""
+@pytest.mark.parametrize("macos_safe_mode", [False, True])
+def test_gemini_requests_carry_the_reasoning_effort(monkeypatch, macos_safe_mode):
+    """Gemini thinks at its default depth, slowly, unless the request names an effort.
+
+    macOS safe mode sends the request another way, without the SDK: it must carry the effort too.
+    """
     from contextlib import contextmanager
     from types import SimpleNamespace as NS
 
@@ -218,7 +224,13 @@ def test_gemini_requests_carry_the_reasoning_effort(monkeypatch):
             sent.append(dict(kwargs))
             return _stream()
 
+    def _without_sdk(_provider, kwargs):
+        sent.append(dict(kwargs))
+        return "hi"
+
     wire = NS(chat=NS(completions=_Completions()))
+    monkeypatch.setattr(client, "_use_macos_openai_compat_non_streaming", lambda _provider: macos_safe_mode)
+    monkeypatch.setattr(client, "_openai_compat_stdlib_completion_text", _without_sdk)
     monkeypatch.setattr(config, "CHAT_REASONING_EFFORT", "low", raising=False)
 
     def sent_effort(provider, effort):
