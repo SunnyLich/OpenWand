@@ -675,11 +675,16 @@ def start_browser_login(
             def _send_html(self, html: str) -> None:
                 """Send html."""
                 body = html.encode()
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                except OSError as exc:
+                    # The browser hung up before the page was sent. The sign-in result
+                    # is already recorded, so don't leave the user waiting for it.
+                    log.info("ChatGPT OAuth page was not delivered: %s", exc)
 
         try:
             server = _OAuthCallbackServer((_OAUTH_BIND_HOST, _OAUTH_PORT), _Handler)
