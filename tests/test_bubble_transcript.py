@@ -1802,6 +1802,43 @@ def test_live_ready_hint_shows_once_then_captions_follow():
 
 
 @pytest.mark.skipif(pytest.importorskip("PySide6", reason="PySide6 not installed") is None, reason="PySide6 not installed")
+def test_a_reply_stays_up_while_a_screen_guide_runs(monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+
+    import config
+    from ui.bubble import SpeechBubble
+
+    app = QApplication.instance() or QApplication(sys.argv)
+    monkeypatch.setattr(config, "BUBBLE_HIDE_DELAY_MS", 500)
+    bubble = SpeechBubble()
+    try:
+        bubble.show()
+        # The reply finished, and then the guide it belongs to started.
+        bubble._start_hide_timer()
+        bubble.hold_reply(True)
+        QTest.qWait(700)
+        assert bubble.isVisible()
+
+        # The guide is over: the reply closes after its usual delay, not at once.
+        bubble.hold_reply(False)
+        assert bubble.isVisible() and bubble._hide_timer.isActive()
+        QTest.qWait(700)
+        assert not bubble.isVisible()
+
+        # A timed notice still closes on time during a guide.
+        bubble.hold_reply(True)
+        bubble.show_notice("Saved.", timeout_ms=100)
+        assert bubble.isVisible()
+        QTest.qWait(1500)
+        assert not bubble.isVisible()
+    finally:
+        bubble.deleteLater()
+        app.processEvents()
+
+
+@pytest.mark.skipif(pytest.importorskip("PySide6", reason="PySide6 not installed") is None, reason="PySide6 not installed")
 def test_live_mode_holds_auto_hide_until_deactivated():
     """The caption bubble must not fade out mid-conversation."""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

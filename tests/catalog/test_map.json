@@ -1279,7 +1279,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 52
+      "node_count": 53
     },
     {
       "path": "tests/test_builtin_model_tools.py",

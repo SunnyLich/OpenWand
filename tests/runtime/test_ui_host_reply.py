@@ -127,6 +127,10 @@ def _guided_host():
         def __init__(self) -> None:
             self.shown = []
             self.hidden = 0
+            self.held = False
+
+        def hold_reply(self, held) -> None:
+            self.held = held
 
         def sync_response(self, response) -> None:
             self.shown.append(response.response_error or response.reply_text)
@@ -158,9 +162,11 @@ def test_the_reply_shows_during_a_screen_guide_and_not_again_after_it() -> None:
     response.set_final("The steps are on your screen.")
     response.finish()
     drawn = len(bubble.shown)
+    assert bubble.held is True  # it doesn't close by itself while the guide runs
     host._screen_guide.target = None
     host._screen_guide_ended()
     assert len(bubble.shown) == drawn and bubble.hidden == 0
+    assert bubble.held is False
 
 
 def test_a_reply_that_made_way_for_the_guide_comes_back_only_if_still_needed() -> None:

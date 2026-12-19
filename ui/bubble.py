@@ -336,6 +336,9 @@ class SpeechBubble(QWidget):
         self._auto_hide_holds = 0
         self._auto_hide_pending_ms: int | None = None
         self._user_engaged = False
+        self._reply_held = False         # a screen guide is running: see hold_reply
+        self._reply_hide_due = False
+        self._hiding_reply = False       # the hide timer is for a reply, not for a timed notice
         self._hide_timer_elapsed = QElapsedTimer()
         self._static_text_top_anchor = False
         self._static_text_visible_lines: int | None = None
@@ -476,7 +479,20 @@ class SpeechBubble(QWidget):
         self._invoke_runtime_callback("dot timer", self._tick_dots)
 
     def _on_hide_timer(self) -> None:
+        if self._reply_held and self._hiding_reply:
+            self._reply_hide_due = True
+            return
         self._invoke_runtime_callback("hide timer", self.hide)
+
+    def hold_reply(self, held: bool) -> None:
+        """Keep a finished reply up while a screen guide runs: the user reads it as they go.
+
+        Timed notices still close on time, and so does a reply the user closes.
+        """
+        self._reply_held = held
+        if not held and self._reply_hide_due:
+            self._reply_hide_due = False
+            self._start_hide_timer()
 
     def _on_reveal_timer(self) -> None:
         self._invoke_runtime_callback("reveal timer", self._reveal_next_word)
@@ -1157,6 +1173,7 @@ class SpeechBubble(QWidget):
         """Hard reset — hide immediately."""
         self._literal_notice = False
         self._user_engaged = False
+        self._reply_hide_due = False
         self._hide_timer.stop()
         self._auto_hide_holds = 0
         self._auto_hide_pending_ms = None
@@ -1673,6 +1690,7 @@ class SpeechBubble(QWidget):
 
     def _start_hide_timer(self, delay_ms: int | None = None) -> None:
         """Start hide timer."""
+        self._hiding_reply = delay_ms is None
         interval = max(1, int(self._hide_delay_ms() if delay_ms is None else delay_ms))
         self._hide_timer.setInterval(interval)
         if self._user_engaged:
