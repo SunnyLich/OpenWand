@@ -28,6 +28,7 @@ from core.screen_guide import STARTED as SCREEN_GUIDE_STARTED
 from core.screen_guide import TOOL_NAME as SCREEN_GUIDE_TOOL
 from core.screen_guide import UNAVAILABLE as SCREEN_GUIDE_UNAVAILABLE
 from core.screen_guide import UPDATED as SCREEN_GUIDE_UPDATED
+from core.screen_guide import names_on_screen as screen_guide_names
 from core.screen_guide import read_app as read_screen_guide_app
 from core.system.env_utils import mcp_server_id_from_tool, mcp_server_override_key
 from runtime.supervisor import flow_context, flow_estimates, flow_utils, tool_inventory, tool_modes
@@ -6310,7 +6311,8 @@ class FlowController:
             # The reply was stopped or replaced while the warning was open.
             self._fire(self.ui, "ui.screen_guide.stop")
             status = SCREEN_GUIDE_REPLACED
-        return {"status": status, **({"shown_label": label} if label and status == SCREEN_GUIDE_STARTED else {})}
+        names = screen_guide_names(request.get("steps"), label) if status == SCREEN_GUIDE_STARTED else []
+        return {"status": status, **({"names": names} if names else {})}
 
     def _screen_guide_first_label(self, current: Callable[[], bool]) -> str:
         """Which of the model's own labels step 1 has on screen, once the guide has found it.

@@ -209,6 +209,7 @@ def test_the_ai_is_told_the_display_language_for_the_labels_it_guesses(language,
     assert bool(note) is noted
     if noted:
         assert f"display language is {language}" in note and "English label as an alternative" in note
+        assert "in the language the user writes in, until the tool's result says what the app shows" in note
 
 
 @pytest.mark.parametrize(("steps", "problem"), [
@@ -260,15 +261,32 @@ def test_the_plans_own_label_is_reported_for_what_is_on_screen(found, label):
     assert screen_guide.planned_label(["插入", "Insert"], found) == label
 
 
-def test_the_ai_is_told_which_label_the_app_shows_so_its_reply_uses_that_language():
-    told = screen_guide.tool_outcome({"status": "started", "shown_label": "Insert"})["message"]
+_TWO_LANGUAGES = [
+    {"instruction": "Open the Insert menu", "labels": ["插入", "Insert"]},
+    {"instruction": "Click Chart", "labels": ["圖表...", "圖表", "Chart...", "Chart"]},
+    {"instruction": "Click Finish", "labels": ["完成"]},
+]
 
-    assert 'The app shows "Insert" for step 1.' in told and "in that label's language only" in told
+
+@pytest.mark.parametrize(("shown", "names"), [
+    ("Insert", ["Insert", "Chart...", ""]),
+    ("插入", ["插入", "圖表...", "完成"]),
+    ("", []), ("Format", []),
+])
+def test_the_first_step_found_tells_which_language_every_name_is_in(shown, names):
+    assert screen_guide.names_on_screen(_TWO_LANGUAGES, shown) == names
+
+
+def test_the_ai_is_told_the_names_the_app_shows_so_its_reply_uses_them():
+    told = screen_guide.tool_outcome({"status": "started", "names": ["Insert", "Chart...", ""]})["message"]
+
+    assert 'step 1 is "Insert", step 2 is "Chart...". If your reply names a control, use exactly that name' in told
+    assert "step 3" not in told
     plain = screen_guide.tool_outcome({"status": "started"})["message"]
     assert told.startswith(plain)
-    for response in ({"status": "started", "shown_label": " "}, {"status": "started", "shown_label": 3}):
-        assert screen_guide.tool_outcome(response)["message"] == plain
-    assert "Insert" not in screen_guide.tool_outcome({"status": "cancelled", "shown_label": "Insert"})["message"]
+    for names in ([], [""], [3], None):
+        assert screen_guide.tool_outcome({"status": "started", "names": names})["message"] == plain
+    assert "Insert" not in screen_guide.tool_outcome({"status": "cancelled", "names": ["Insert"]})["message"]
 
 
 def test_execute_tool_passes_the_named_app_to_the_guide():

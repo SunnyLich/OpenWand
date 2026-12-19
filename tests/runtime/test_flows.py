@@ -8169,11 +8169,11 @@ def test_screen_guide_tool_reaches_the_original_window(method, monkeypatch):
 
 
 def test_the_model_is_told_which_of_its_labels_the_app_shows(monkeypatch):
-    answers = iter([{"label": "", "reading": True}, {"label": "Insert", "reading": False}])
+    answers = iter([{"label": "", "reading": True}, {"label": "File", "reading": False}])
 
     _flow, _native, _ui, brain, _seen = _guide_flow("brain.chat", monkeypatch, first_label=lambda _: next(answers))
 
-    assert _guide_answer(brain) == {"status": "started", "shown_label": "Insert"}
+    assert _guide_answer(brain) == {"status": "started", "names": ["File"]}
 
 
 def test_the_reply_does_not_wait_long_for_a_label_the_guide_cannot_find(monkeypatch):
