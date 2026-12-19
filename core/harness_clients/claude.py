@@ -3,10 +3,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import platform
 import shutil
-from collections.abc import Callable
+import threading
+from collections.abc import AsyncIterator, Callable
+from concurrent.futures import Future, InvalidStateError
+from contextlib import suppress
+from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
@@ -22,6 +27,10 @@ from core.harness_clients.base import (
 )
 from core.llm_clients.image_output import extract_images, materialize_images, merge_images
 
+log = logging.getLogger("openwand.harness.claude")
+
+# How long a Claude Code started beforehand waits for a question before it closes.
+_WARM_SECONDS = 300.0
 
 class ClaudeHarnessError(RuntimeError):
     """Raised when the Claude Agent SDK cannot complete a turn."""
@@ -107,25 +116,16 @@ def _screen_guide_server(callback: Callable[[dict], object], apps: Any = ()) -> 
     return server, f"mcp__{_OPENWAND_MCP_SERVER}__{screen_guide.TOOL_NAME}"
 
 
-async def _run_async(
-    prompt: str,
-    *,
-    model: str | None = None,
-    session_id: str,
-    cwd: Path,
-    on_event: EventCallback | None,
-    approval_callback: ApprovalCallback | None,
-    screen_guide_callback: Callable[[dict], object] | None = None,
-    screen_guide_apps: Any = (),
-) -> HarnessResult:
-    try:
-        from claude_agent_sdk import ClaudeAgentOptions, query
-        from claude_agent_sdk.types import PermissionResultAllow, PermissionResultDeny
-    except ImportError as exc:
-        raise ClaudeHarnessError(
-            "Claude harness is unavailable. Install the claude-agent-sdk package and configure ANTHROPIC_API_KEY."
-        ) from exc
+@dataclass
+class _Turn:
+    """Who answers for the question being asked. A Claude Code started beforehand gets it later."""
 
+    approval_callback: ApprovalCallback | None = None
+    screen_guide_callback: Callable[[dict], object] | None = None
+
+
+def _turn_settings(model: str | None) -> dict[str, Any]:
+    """The user's Claude settings for one question."""
     try:
         import config
 
@@ -144,51 +144,90 @@ async def _run_async(
         effort = "high"
         reasoning_summary = "summarized"
         system_prompt = ""
-    model = str(configured_model if model is None else model).strip()
+    return {
+        "model": str(configured_model if model is None else model).strip(),
+        "fast_mode": fast_mode,
+        "approval_mode": approval_mode,
+        "effort": effort,
+        "reasoning_summary": reasoning_summary,
+        "system_prompt": system_prompt,
+        "cli_path": _claude_executable(required=False),
+    }
+
+
+def _turn_options(
+    settings: dict[str, Any], turn: _Turn, *, session_id: str, cwd: Path, offer_guide: bool, apps: Any,
+) -> Any:
+    """Build the SDK options. ``turn`` is read when Claude asks, not when Claude Code starts."""
+    from claude_agent_sdk import ClaudeAgentOptions
+    from claude_agent_sdk.types import PermissionResultAllow, PermissionResultDeny
 
     async def can_use_tool(tool_name: str, input_data: dict[str, Any], _context: Any) -> Any:
-        if approval_callback is None:
+        if turn.approval_callback is None:
             return PermissionResultDeny(message="OpenWand approval UI is unavailable", interrupt=False)
-        allowed = approval_allowed(approval_callback(_tool_request(tool_name, input_data)))
+        allowed = approval_allowed(turn.approval_callback(_tool_request(tool_name, input_data)))
         if allowed:
             return PermissionResultAllow(updated_input=input_data)
         return PermissionResultDeny(message="Declined in OpenWand", interrupt=False)
+
+    def show_guide(request: dict) -> object:
+        return turn.screen_guide_callback(request) if turn.screen_guide_callback is not None else None
 
     options_kwargs: dict[str, Any] = {
         "cwd": cwd,
         "include_partial_messages": True,
         "include_hook_events": True,
-        "permission_mode": _permission_mode(approval_mode),
+        "permission_mode": _permission_mode(settings["approval_mode"]),
         "allowed_tools": ["Read", "Glob", "Grep"],
         "can_use_tool": can_use_tool,
-        "settings": json.dumps({"fastMode": fast_mode}),
+        "settings": json.dumps({"fastMode": settings["fast_mode"]}),
     }
-    if screen_guide_callback is not None:
-        server, tool_name = _screen_guide_server(screen_guide_callback, screen_guide_apps)
-        options_kwargs["mcp_servers"] = {_OPENWAND_MCP_SERVER: server}
+    if offer_guide:
+        server, tool_name = _screen_guide_server(show_guide, apps)
+        # Claude Code hides tools like this one until the model searches for them, which costs
+        # a whole extra model call before every guide. Show it from the start.
+        options_kwargs["mcp_servers"] = {_OPENWAND_MCP_SERVER: {**server, "alwaysLoad": True}}
         # OpenWand asks before the guide reads a window, so the SDK needn't ask too.
         options_kwargs["allowed_tools"] = [*options_kwargs["allowed_tools"], tool_name]
-    cli_path = _claude_executable(required=False)
-    if cli_path:
-        options_kwargs["cli_path"] = cli_path
-    if model:
-        options_kwargs["model"] = model
-    if system_prompt:
-        options_kwargs["system_prompt"] = system_prompt
-    if effort:
-        options_kwargs["effort"] = effort
+    for name in ("cli_path", "model", "system_prompt", "effort"):
+        if settings[name]:
+            options_kwargs[name] = settings[name]
     options_kwargs["thinking"] = (
         {"type": "disabled"}
-        if reasoning_summary == "none"
+        if settings["reasoning_summary"] == "none"
         else {"type": "adaptive", "display": "summarized"}
     )
     if session_id:
         options_kwargs["resume"] = session_id
-    options = ClaudeAgentOptions(**options_kwargs)
+    return ClaudeAgentOptions(**options_kwargs)
+
+
+async def _run_async(
+    prompt: str,
+    *,
+    model: str | None = None,
+    session_id: str,
+    cwd: Path,
+    on_event: EventCallback | None,
+    approval_callback: ApprovalCallback | None,
+    screen_guide_callback: Callable[[dict], object] | None = None,
+    screen_guide_apps: Any = (),
+) -> HarnessResult:
     try:
-        backend = f"claude-agent-sdk/{version('claude-agent-sdk')}"
-    except PackageNotFoundError:
-        backend = "claude-agent-sdk"
+        from claude_agent_sdk import query
+
+        options = _turn_options(
+            _turn_settings(model),
+            _Turn(approval_callback, screen_guide_callback),
+            session_id=session_id,
+            cwd=cwd,
+            offer_guide=screen_guide_callback is not None,
+            apps=screen_guide_apps,
+        )
+    except ImportError as exc:
+        raise ClaudeHarnessError(
+            "Claude harness is unavailable. Install the claude-agent-sdk package and configure ANTHROPIC_API_KEY."
+        ) from exc
 
     async def prompt_stream():
         """Use SDK streaming input so its permission control channel is active."""
@@ -198,6 +237,20 @@ async def _run_async(
             "parent_tool_use_id": None,
         }
 
+    return await _read_reply(
+        query(prompt=prompt_stream(), options=options), session_id=session_id, cwd=cwd, on_event=on_event,
+    )
+
+
+async def _read_reply(
+    messages: AsyncIterator[Any], *, session_id: str, cwd: Path, on_event: EventCallback | None,
+) -> HarnessResult:
+    """Pass one answer's messages on to OpenWand as they arrive, and return the whole reply."""
+    try:
+        backend = f"claude-agent-sdk/{version('claude-agent-sdk')}"
+    except PackageNotFoundError:
+        backend = "claude-agent-sdk"
+
     reply_parts: list[str] = []
     attachments: list[dict] = []
     final_text = ""
@@ -206,7 +259,7 @@ async def _run_async(
     streamed_thinking = False
     announced_tools: set[str] = set()
     try:
-        async for message in query(prompt=prompt_stream(), options=options):
+        async for message in messages:
             class_name = type(message).__name__
             message_session = str(getattr(message, "session_id", "") or "")
             if message_session:
@@ -302,6 +355,150 @@ async def _run_async(
     )
 
 
+class _NotAskedError(Exception):
+    """The Claude Code started beforehand can't take the question. Claude has not seen it yet."""
+
+
+class _WarmClaude:
+    """A Claude Code started before the question, so that starting it costs the user no waiting.
+
+    It runs in a thread of its own and takes one question, as each question is
+    a conversation of its own for Claude Code. With no question it closes
+    after ``_WARM_SECONDS``: it uses about 280 MB while it waits. When this
+    process ends, even by force, Claude Code's input closes and it exits.
+    """
+
+    def __init__(self, key: tuple, settings: dict[str, Any], cwd: Path, offer_guide: bool, apps: Any) -> None:
+        self.key = key
+        self._cwd = cwd
+        self._turn = _Turn()
+        self._options = _turn_options(
+            settings, self._turn, session_id="", cwd=cwd, offer_guide=offer_guide, apps=apps,
+        )
+        # The question with who hears its events, or None to close without one.
+        self._question: Future[tuple[str, EventCallback | None] | None] = Future()
+        self._answer: Future[HarnessResult] = Future()
+        self._thread = threading.Thread(target=self._run, name="claude-started-beforehand", daemon=True)
+        self._thread.start()
+
+    def usable(self) -> bool:
+        return self._thread.is_alive() and not self._question.done() and not self._answer.done()
+
+    def close(self) -> None:
+        with suppress(InvalidStateError):
+            self._question.set_result(None)
+
+    def ask(self, prompt: str, on_event: EventCallback | None, turn: _Turn) -> HarnessResult:
+        self._turn.approval_callback = turn.approval_callback
+        self._turn.screen_guide_callback = turn.screen_guide_callback
+        try:
+            self._question.set_result((prompt, on_event))
+        except InvalidStateError as exc:
+            raise _NotAskedError from exc
+        return self._answer.result()
+
+    def _run(self) -> None:
+        try:
+            asyncio.run(self._serve())
+        except BaseException as exc:  # noqa: BLE001 - the one waiting for the answer gets it
+            error: BaseException = exc if isinstance(exc, ClaudeHarnessError) else _NotAskedError(str(exc))
+            with suppress(InvalidStateError):
+                self._answer.set_exception(error)
+        finally:
+            with suppress(InvalidStateError):
+                self._answer.set_exception(_NotAskedError("closed"))
+
+    async def _serve(self) -> None:
+        from claude_agent_sdk import ClaudeSDKClient
+
+        client = ClaudeSDKClient(self._options)
+        await client.connect()
+        try:
+            try:
+                question = await asyncio.wait_for(asyncio.wrap_future(self._question), _WARM_SECONDS)
+            except TimeoutError:
+                # A question that came in at the last moment still counts.
+                if self._question.cancelled() or not self._question.done():
+                    return
+                question = self._question.result()
+            if question is None:
+                return
+            prompt, on_event = question
+            await client.query(prompt)
+            heard = False
+
+            async def messages() -> AsyncIterator[Any]:
+                nonlocal heard
+                async for message in client.receive_response():
+                    heard = True
+                    yield message
+
+            try:
+                result = await _read_reply(messages(), session_id="", cwd=self._cwd, on_event=on_event)
+            except ClaudeHarnessError as exc:
+                if heard:
+                    raise
+                raise _NotAskedError(str(exc)) from exc
+            self._answer.set_result(result)
+        finally:
+            await client.disconnect()
+
+
+_WARM: _WarmClaude | None = None
+_WARM_LOCK = threading.Lock()
+
+
+def _login_mark() -> tuple[int, int]:
+    """Changes when the user signs in or out, so a Claude Code with the old login isn't used. Never read."""
+    folder = os.getenv("CLAUDE_CONFIG_DIR", "").strip()
+    try:
+        found = ((Path(folder) if folder else Path.home() / ".claude") / ".credentials.json").stat()
+    except (OSError, RuntimeError):
+        return 0, 0
+    return found.st_mtime_ns, found.st_size
+
+
+def _warm_key(settings: dict[str, Any], cwd: Path, offer_guide: bool, apps: Any) -> tuple:
+    """Everything fixed when Claude Code starts. Another question needs a new one."""
+    return (*sorted(settings.items()), str(cwd), offer_guide, tuple(sorted(apps)) if offer_guide else (), _login_mark())
+
+
+def prewarm_claude(
+    cwd: str | Path | None = None, *, offer_guide: bool = False, apps: Any = (),
+) -> dict[str, Any]:
+    """Start Claude Code for a question the user is about to ask."""
+    global _WARM
+    workdir = normalized_cwd(cwd)
+    settings = _turn_settings(None)
+    key = _warm_key(settings, workdir, offer_guide, apps)
+    with _WARM_LOCK:
+        if _WARM is not None and _WARM.usable() and _WARM.key == key:
+            return {"ready": True, "cached": True}
+        if _WARM is not None:
+            _WARM.close()
+        _WARM = _WarmClaude(key, settings, workdir, offer_guide, apps)
+    return {"ready": True, "cached": False}
+
+
+def close_warm_claude() -> None:
+    """Close the Claude Code that waits for a question, if there is one."""
+    global _WARM
+    with _WARM_LOCK:
+        warm, _WARM = _WARM, None
+    if warm is not None:
+        warm.close()
+
+
+def _take_warm(key: tuple) -> _WarmClaude | None:
+    """The waiting Claude Code, when it was started with exactly what this question needs."""
+    global _WARM
+    with _WARM_LOCK:
+        if _WARM is None or _WARM.key != key or not _WARM.usable():
+            return None
+        warm, _WARM = _WARM, None
+        return warm
+
+
 def run_claude(
     prompt: str,
     *,
@@ -318,14 +515,24 @@ def run_claude(
     try:
         asyncio.get_running_loop()
     except RuntimeError:
-        return asyncio.run(_run_async(
-            prompt,
-            model=model,
-            session_id=session_id,
-            cwd=workdir,
-            on_event=on_event,
-            approval_callback=approval_callback,
-            screen_guide_callback=screen_guide_callback,
-            screen_guide_apps=screen_guide_apps,
-        ))
-    raise ClaudeHarnessError("Claude harness cannot start inside an existing asyncio event loop")
+        pass
+    else:
+        raise ClaudeHarnessError("Claude harness cannot start inside an existing asyncio event loop")
+    offer_guide = screen_guide_callback is not None
+    if not session_id:
+        warm = _take_warm(_warm_key(_turn_settings(model), workdir, offer_guide, screen_guide_apps))
+        if warm is not None:
+            try:
+                return warm.ask(str(prompt), on_event, _Turn(approval_callback, screen_guide_callback))
+            except _NotAskedError as exc:
+                log.info("The Claude Code started beforehand could not be used; starting another: %s", exc)
+    return asyncio.run(_run_async(
+        prompt,
+        model=model,
+        session_id=session_id,
+        cwd=workdir,
+        on_event=on_event,
+        approval_callback=approval_callback,
+        screen_guide_callback=screen_guide_callback,
+        screen_guide_apps=screen_guide_apps,
+    ))

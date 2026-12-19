@@ -4665,7 +4665,10 @@ class QtProtocolHost:
         in_panel = getattr(self, "_reply_in_guide_panel", False) and not response.response_error
         if guiding and (in_panel or getattr(self, "_screen_guide_bubble_hidden", False)):
             return
-        self._ensure_bubble().sync_response(response)
+        bubble = self._ensure_bubble()
+        if guiding:
+            bubble.hold_reply(True)
+        bubble.sync_response(response)
         if guiding:
             # It may have opened, or grown, over what the guide points at.
             guide.bubble_changed()
@@ -6753,6 +6756,8 @@ class QtProtocolHost:
         if action == "stop":
             guide.stop()
             return {}
+        if action == "first_label":
+            return guide.first_label()
         if action == "update":
             # The AI answered the guide's question in the chat by calling the guide tool again.
             return {"status": "updated" if guide.new_plan(params.get("steps")) else "ended"}
@@ -6873,6 +6878,8 @@ class QtProtocolHost:
         started = guide.start(target, steps)
         if not started:
             guide.release_later()
+        elif self._bubble is not None:
+            self._bubble.hold_reply(True)
         return {"status": "started" if started else "unavailable", "never_again": never_again}
 
     def _hide_bubble_for_screen_guide(self) -> None:
@@ -6882,7 +6889,12 @@ class QtProtocolHost:
             self._bubble.hide()
 
     def _screen_guide_ended(self) -> None:
-        """Bring back a reply that had to make way, if the user still needs it: it is being written, or it failed."""
+        """Let the reply close by itself again, and bring back one that had to make way if it is still needed.
+
+        It is still needed when it is being written, or when it failed.
+        """
+        if self._bubble is not None:
+            self._bubble.hold_reply(False)
         response = getattr(self, "_reply_response", None)
         hidden, self._screen_guide_bubble_hidden = getattr(self, "_screen_guide_bubble_hidden", False), False
         if hidden and response is not None and (not response.terminal or response.response_error):

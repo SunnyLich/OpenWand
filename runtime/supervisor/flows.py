@@ -28,6 +28,7 @@ from core.screen_guide import STARTED as SCREEN_GUIDE_STARTED
 from core.screen_guide import TOOL_NAME as SCREEN_GUIDE_TOOL
 from core.screen_guide import UNAVAILABLE as SCREEN_GUIDE_UNAVAILABLE
 from core.screen_guide import UPDATED as SCREEN_GUIDE_UPDATED
+from core.screen_guide import names_on_screen as screen_guide_names
 from core.screen_guide import read_app as read_screen_guide_app
 from core.system.env_utils import mcp_server_id_from_tool, mcp_server_override_key
 from runtime.supervisor import flow_context, flow_estimates, flow_utils, tool_inventory, tool_modes
@@ -209,6 +210,10 @@ class WorkerLike(Protocol):
     ) -> Any:
         """Call with events."""
         ...
+
+
+# How long the model's reply waits for the guide to find its first step.
+_SCREEN_GUIDE_LABEL_WAIT = 3.0
 
 
 def _is_screen_guide_request(payload: Any) -> bool:
@@ -5565,6 +5570,25 @@ class FlowController:
         except Exception:
             log.exception("agent harness prewarm did not start")
 
+    def _prewarm_claude_question(self, caller: dict[str, Any], generation: int) -> None:
+        """Start Claude Code while the user types, with the tools their question will offer."""
+        import config
+
+        if str(getattr(config, "CHAT_EXECUTION_MODE", "openwand") or "").strip().lower() != "claude":
+            return
+        question: dict[str, Any] = {"cwd": _configured_harness_workspace("claude")}
+        if self._screen_guide_offered(caller):
+            question["screen_guide"] = True
+            question["screen_guide_apps"] = self._screen_guide_open_apps()
+        with self._lock:
+            asking = self._pending is not None and self._is_current(generation)
+        if not asking:
+            return  # Already sent or closed.
+        try:
+            self.brain.call("brain.harness.prewarm", {"question": question}, timeout=120.0, wait=False)
+        except Exception:
+            log.exception("Claude Code prewarm did not start")
+
     def _prewarm_llm_prefix(self, caller: dict[str, Any], *, route_kind: str) -> None:
         """Queue the caller's stable OpenWand prefix while the UI is idle."""
         try:
@@ -6301,11 +6325,29 @@ class FlowController:
         status = str(result.get("status") or "")
         if status not in {SCREEN_GUIDE_STARTED, SCREEN_GUIDE_CANCELLED}:
             status = SCREEN_GUIDE_UNAVAILABLE
+        label = self._screen_guide_first_label(current) if status == SCREEN_GUIDE_STARTED else ""
         if status == SCREEN_GUIDE_STARTED and not current():
             # The reply was stopped or replaced while the warning was open.
             self._fire(self.ui, "ui.screen_guide.stop")
             status = SCREEN_GUIDE_REPLACED
-        return {"status": status}
+        names = screen_guide_names(request.get("steps"), label) if status == SCREEN_GUIDE_STARTED else []
+        return {"status": status, **({"names": names} if names else {})}
+
+    def _screen_guide_first_label(self, current: Callable[[], bool]) -> str:
+        """Which of the model's own labels step 1 has on screen, once the guide has found it.
+
+        The model plans before anything is read, so it can guess the wrong language. The
+        guide is already on screen while this waits, and it waits a moment at most.
+        """
+        deadline = time.monotonic() + _SCREEN_GUIDE_LABEL_WAIT
+        while current():
+            shown = self._safe_call(self.ui, "ui.screen_guide.first_label", {}, timeout=2.0)
+            if not isinstance(shown, dict):
+                return ""
+            if shown.get("label") or not shown.get("reading") or time.monotonic() >= deadline:
+                return str(shown.get("label") or "")
+            time.sleep(0.1)
+        return ""
 
     def _update_screen_guide(self, request: dict[str, Any], *, still_current: Callable[[], bool]) -> dict[str, Any]:
         """Give the running guide the steps the AI sent when the guide asked it in the chat."""
@@ -8466,6 +8508,7 @@ class FlowController:
             pending.context_ready.set()
             if self._is_current(generation):
                 self._safe_call(self.ui, "ui.intent.activate", timeout=30.0)
+                self._prewarm_claude_question(pending.caller, generation)
             self._prefetch_intent_context(pending, generation)
         finally:
             pending.context_ready.set()

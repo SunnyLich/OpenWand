@@ -8103,7 +8103,7 @@ GUIDE_STEPS = [{"instruction": "Click File", "labels": ["File"]}]
 
 def _guide_flow(
     method, monkeypatch, *, start=None, target=42, warning=True, holder=None, mode="openwand",
-    app=None, find_app=None, conversation_id="", guide_ask=None, update=None,
+    app=None, find_app=None, conversation_id="", guide_ask=None, update=None, first_label=None,
 ):
     """Run one prompt whose model asks for a guide; return the fakes and what it saw."""
     monkeypatch.setattr(config, "CHAT_EXECUTION_MODE", mode)
@@ -8132,6 +8132,7 @@ def _guide_flow(
     ui = FakeWorker({
         "ui.screen_guide.start": start or (lambda _: {"status": "started"}),
         "ui.screen_guide.update": update or (lambda _: {"status": "updated"}),
+        "ui.screen_guide.first_label": first_label or (lambda _: {"label": "", "reading": False}),
     })
     flow, native, ui, brain, _ = make_flow(native=native, brain=brain, ui=ui)
     if holder is not None:
@@ -8165,6 +8166,25 @@ def test_screen_guide_tool_reaches_the_original_window(method, monkeypatch):
     started = ui.last_call("ui.screen_guide.start")["params"]
     assert {key: started[key] for key in ("hwnd", "steps", "warn")} == {"hwnd": 42, "steps": GUIDE_STEPS, "warn": True}
     assert _guide_answer(brain) == {"status": "started"}
+
+
+def test_the_model_is_told_which_of_its_labels_the_app_shows(monkeypatch):
+    answers = iter([{"label": "", "reading": True}, {"label": "File", "reading": False}])
+
+    _flow, _native, _ui, brain, _seen = _guide_flow("brain.chat", monkeypatch, first_label=lambda _: next(answers))
+
+    assert _guide_answer(brain) == {"status": "started", "names": ["File"]}
+
+
+def test_the_reply_does_not_wait_long_for_a_label_the_guide_cannot_find(monkeypatch):
+    monkeypatch.setattr(flows_module, "_SCREEN_GUIDE_LABEL_WAIT", 0.2)
+
+    _flow, _native, ui, brain, _seen = _guide_flow(
+        "brain.chat", monkeypatch, first_label=lambda _: {"label": "", "reading": True},
+    )
+
+    assert _guide_answer(brain) == {"status": "started"}
+    assert 2 <= len(ui.calls_for("ui.screen_guide.first_label")) <= 4
 
 
 def test_the_guide_is_told_which_chat_it_came_from(monkeypatch):
@@ -9216,6 +9236,46 @@ def test_agent_history_routes_read_retry_and_continue_specs():
     task_calls = ui.calls_for("ui.show_agent_task")
     assert task_calls[-2]["params"]["spec"]["title"] == "retry"
     assert task_calls[-1]["params"]["spec"]["title"] == "continue"
+
+
+@pytest.mark.parametrize("mode", ["claude", "codex", "openwand"])
+def test_claude_code_starts_while_the_user_types_their_question(monkeypatch, mode):
+    monkeypatch.setattr(config, "CHAT_EXECUTION_MODE", mode, raising=False)
+    monkeypatch.setattr(config, "OPENWAND_CLAUDE_WORKSPACE", "", raising=False)
+    monkeypatch.setattr(flows_module.sys, "platform", "win32")
+    native = FakeWorker({
+        "native.context.snapshot": context_handler(),
+        "native.screen_guide.find_app": lambda _params: {"window_id": 0, "open_apps": ["soffice.bin"]},
+    })
+    with caller_config([{"paste_back": False, "context_clipboard": False}]):
+        _flow, native, ui, brain, _audio = make_flow(native=native)
+        native.emit("native.hotkey", {"kind": "caller", "index": 0})
+
+        questions = [call for call in brain.calls_for("brain.harness.prewarm") if call["params"]]
+        if mode != "claude":
+            assert not questions
+            return
+        assert ui.calls_for("ui.intent.activate")
+        assert [call["params"] for call in questions] == [
+            {"question": {"cwd": "", "screen_guide": True, "screen_guide_apps": ["soffice.bin"]}},
+        ]
+        assert questions[0]["wait"] is False
+        assert not brain.calls_for("brain.query")
+
+        ui.emit("ui.intent.chosen", {"custom": "Where do I click?"})
+        sent = brain.last_call("brain.query")["params"]
+        # The question must ask for exactly what was started, or the head start is lost.
+        assert sent["screen_guide_apps"] == ["soffice.bin"]
+        assert str(sent.get("harness_cwd") or "") == ""
+
+
+def test_claude_code_is_not_started_for_a_question_already_sent(monkeypatch):
+    monkeypatch.setattr(config, "CHAT_EXECUTION_MODE", "claude", raising=False)
+    flow, _native, _ui, brain, _audio = make_flow()
+
+    flow._prewarm_claude_question({}, flow._current_generation)  # noqa: SLF001 - no question window is open
+
+    assert not [call for call in brain.calls_for("brain.harness.prewarm") if call["params"]]
 
 
 def test_settings_reload_refreshes_supervisor_brain_audio_and_hotkeys(monkeypatch):

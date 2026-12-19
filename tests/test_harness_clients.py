@@ -999,7 +999,10 @@ def test_claude_harness_offers_the_screen_guide_as_an_in_process_tool(monkeypatc
     ))
 
     options = seen["options"]
-    assert options.mcp_servers == {"openwand": {"name": "openwand", "tools": [screen_guide.TOOL_NAME]}}
+    # Shown from the start: otherwise Claude Code spends a whole model call looking for the tool first.
+    assert options.mcp_servers == {
+        "openwand": {"name": "openwand", "tools": [screen_guide.TOOL_NAME], "alwaysLoad": True},
+    }
     assert "mcp__openwand__show_screen_guide" in options.allowed_tools
 
     async def direct(fn, *args):

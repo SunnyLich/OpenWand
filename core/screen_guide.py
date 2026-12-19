@@ -137,6 +137,35 @@ def match_keys(text: str) -> tuple[str, str, str, str]:
     return exact, trimmed, loose, loose.translate(_LOOKALIKES).replace("rn", "m")
 
 
+def planned_label(labels: Sequence[str], found: str) -> str:
+    """The plan's own label for the control found on screen as ``found``, or "" when none of them match."""
+    shown = match_keys(found)
+    # From exact to forgiving, so a label that fits better wins over one listed first.
+    for form, text in enumerate(shown):
+        for label in labels:
+            if text and match_keys(label)[form] == text:
+                return label
+    return ""
+
+
+def names_on_screen(steps: object, shown: str) -> list[str]:
+    """What to call each step's control, when the app shows ``shown`` for step 1.
+
+    A plan gives each label in two languages, as the app's is not known yet.
+    The first step found tells them apart, when one is in Latin letters and the
+    other isn't. A step with no label like it has no name here.
+    """
+    plan = read_plan(steps)
+    if not plan or shown not in plan[0]["labels"]:
+        return []
+
+    def latin(label: str) -> bool:
+        return all(ord(char) < 0x250 for char in label if char.isalpha())
+
+    same = [next((label for label in step["labels"] if latin(label) == latin(shown)), "") for step in plan[1:]]
+    return [shown, *same]
+
+
 class _Rows:
     """The labels read from a window, ready to be looked up by a plan's label."""
 
@@ -304,7 +333,9 @@ def language_note(language: str) -> str:
         return ""
     return (
         f" The user's Windows display language is {language}: apps on this PC often show their labels in it, "
-        "so give each label in that language first, with the English label as an alternative."
+        "so give each label in that language first, with the English label as an alternative. "
+        "An app can still be in English, and you can't tell before the guide starts. So in instructions and in "
+        "your reply, name controls in the language the user writes in, until the tool's result says what the app shows."
     )
 
 
@@ -374,6 +405,18 @@ def tool_outcome(response: object) -> dict:
     if status not in _OUTCOME_MESSAGES:
         status = UNAVAILABLE
     outcome: dict = {"status": status, "message": _OUTCOME_MESSAGES[status]}
+    names = response.get("names") if isinstance(response, dict) else None
+    names = [name[:MAX_LABEL] if isinstance(name, str) else "" for name in names or []][:MAX_STEPS]
+    if status == STARTED and any(names):
+        # The plan guesses the labels' language before the app is seen. These are the plan's
+        # own labels, never other text from the window.
+        listed = ", ".join(
+            f"step {number} is {json.dumps(name, ensure_ascii=False)}" for number, name in enumerate(names, 1) if name
+        )
+        outcome["message"] += (
+            f" The guide found the app's own wording: {listed}. If your reply names a control, "
+            "use exactly that name, even if the Windows display language is another one, and no translation of it."
+        )
     if status == APP_NOT_FOUND:
         names = response.get("open_apps") if isinstance(response, dict) else None
         outcome["open_apps"] = [

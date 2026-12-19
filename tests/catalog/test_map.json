@@ -154,7 +154,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 35
+      "node_count": 36
     },
     {
       "path": "tests/integration/brain/test_handler_context.py",
@@ -454,7 +454,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 286
+      "node_count": 292
     },
     {
       "path": "tests/runtime/test_flows_live_voice.py",
@@ -1279,7 +1279,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 52
+      "node_count": 53
     },
     {
       "path": "tests/test_builtin_model_tools.py",
@@ -1415,6 +1415,21 @@
       ],
       "schedule": "github-actions",
       "node_count": 20
+    },
+    {
+      "path": "tests/test_claude_warm_start.py",
+      "kind": "pytest",
+      "scope": "component",
+      "behaviour": "internal",
+      "execution": "github_safe",
+      "category": "GI",
+      "platforms": [
+        "windows",
+        "linux",
+        "macos"
+      ],
+      "schedule": "github-actions",
+      "node_count": 14
     },
     {
       "path": "tests/test_config_env.py",
@@ -2802,7 +2817,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 144
+      "node_count": 155
     },
     {
       "path": "tests/test_screen_guide_screens.py",

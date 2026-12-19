@@ -209,6 +209,7 @@ def test_the_ai_is_told_the_display_language_for_the_labels_it_guesses(language,
     assert bool(note) is noted
     if noted:
         assert f"display language is {language}" in note and "English label as an alternative" in note
+        assert "in the language the user writes in, until the tool's result says what the app shows" in note
 
 
 @pytest.mark.parametrize(("steps", "problem"), [
@@ -251,6 +252,41 @@ def test_tool_outcome_only_reports_known_decisions(response, status):
     outcome = screen_guide.tool_outcome(response)
     assert outcome["status"] == status
     assert outcome["message"]
+
+
+@pytest.mark.parametrize(("found", "label"), [
+    ("Insert", "Insert"), ("插入", "插入"), ("lnsert", "Insert"), ("Format", ""), ("", ""),
+])
+def test_the_plans_own_label_is_reported_for_what_is_on_screen(found, label):
+    assert screen_guide.planned_label(["插入", "Insert"], found) == label
+
+
+_TWO_LANGUAGES = [
+    {"instruction": "Open the Insert menu", "labels": ["插入", "Insert"]},
+    {"instruction": "Click Chart", "labels": ["圖表...", "圖表", "Chart...", "Chart"]},
+    {"instruction": "Click Finish", "labels": ["完成"]},
+]
+
+
+@pytest.mark.parametrize(("shown", "names"), [
+    ("Insert", ["Insert", "Chart...", ""]),
+    ("插入", ["插入", "圖表...", "完成"]),
+    ("", []), ("Format", []),
+])
+def test_the_first_step_found_tells_which_language_every_name_is_in(shown, names):
+    assert screen_guide.names_on_screen(_TWO_LANGUAGES, shown) == names
+
+
+def test_the_ai_is_told_the_names_the_app_shows_so_its_reply_uses_them():
+    told = screen_guide.tool_outcome({"status": "started", "names": ["Insert", "Chart...", ""]})["message"]
+
+    assert 'step 1 is "Insert", step 2 is "Chart...". If your reply names a control, use exactly that name' in told
+    assert "step 3" not in told
+    plain = screen_guide.tool_outcome({"status": "started"})["message"]
+    assert told.startswith(plain)
+    for names in ([], [""], [3], None):
+        assert screen_guide.tool_outcome({"status": "started", "names": names})["message"] == plain
+    assert "Insert" not in screen_guide.tool_outcome({"status": "cancelled", "names": ["Insert"]})["message"]
 
 
 def test_execute_tool_passes_the_named_app_to_the_guide():
@@ -570,6 +606,19 @@ def test_guide_starts_with_the_plan_when_the_app_is_already_active(guide):
 
     assert guide.shown == ["Looking for the next step…"]
     assert not guide.focus_step and guide.step == 0
+
+
+@windows_qt
+def test_guide_says_which_of_the_plans_labels_the_app_shows(guide):
+    plan = [{"instruction": "Open the Insert menu", "labels": ["插入", "Insert"]}]
+    assert guide.first_label() == {"label": "", "reading": False}
+
+    assert guide.start(_FakeTarget(active=True), plan)
+    assert guide.first_label() == {"label": "", "reading": True}
+
+    # Windows' text reader took the capital I for a small l: the plan's label is told, not what was read.
+    guide.learned[0] = "lnsert"
+    assert guide.first_label() == {"label": "Insert", "reading": False}
 
 
 class _ForwardTarget(_FakeTarget):
