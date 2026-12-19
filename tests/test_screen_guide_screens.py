@@ -124,26 +124,80 @@ def test_nothing_on_any_screen_falls_back_to_the_primary_screen():
 
 
 @pytest.mark.parametrize("screen", [SCALED_PRIMARY[0], LEFT_OF_PRIMARY[1], SCALED_LEFT[1]], ids=repr)
-def test_dock_sits_at_the_bottom_of_the_screen_or_the_top_when_the_control_is_low(screen):
+def test_dock_sits_at_the_bottom_of_the_screen_and_moves_up_only_off_the_control(screen):
     area = screen.availableGeometry()
-    size = QSize(360, 60)
+    size = QSize(200, 34)
+    under_the_bar = QRectF(area.center().x() - 40, area.bottom() - 50, 80, 30)
+    low_but_aside = QRectF(area.left() + 100, area.bottom() - 50, 80, 30)
 
     low = dock_position(size, area)
-    high = dock_position(size, area, near=QRectF(area.left() + 100, area.bottom() - 50, 80, 30))
+    high = dock_position(size, area, near=under_the_bar)
+    aside = dock_position(size, area, near=low_but_aside)
 
-    for position in (low, high):
+    for position in (low, high, aside):
         assert _inside(QRect(position, size), area)
     assert low.y() > area.center().y() > high.y()
-    assert low.x() == high.x() == area.center().x() - 180
+    assert low.x() == high.x() == area.center().x() - 100
+    # A control that is low on the screen but not under the bar leaves the bar where it is.
+    assert aside == low
+    # Once at the top it stays there, rather than hopping back for the next lookup.
+    assert dock_position(size, area, at_top=True) == high
+    assert dock_position(size, area, near=QRectF(area.center().x() - 40, area.top() + 10, 80, 30), at_top=True) == low
+    # It also keeps off the reply bubble, unless the other side is needed for the control.
+    bubble = QRectF(area.center().x() - 60, area.bottom() - 140, 400, 120)
+    assert dock_position(size, area, bubble=bubble) == high
+    assert dock_position(size, area, bubble=bubble.translated(400, 0)) == low
+    at_the_top = QRectF(area.center().x() - 40, area.top() + 10, 80, 30)
+    assert dock_position(size, area, near=at_the_top, bubble=bubble) == low
 
 
 @pytest.mark.parametrize(("hole", "expected"), [
-    pytest.param(QRectF(1880, 500, 30, 20), QRectF(1712, 529, 200, 30), id="right-edge"),
-    pytest.param(QRectF(100, 1060, 50, 15), QRectF(100, 1021, 200, 30), id="bottom-edge"),
-    pytest.param(QRectF(-40, 300, 100, 20), QRectF(8, 329, 200, 30), id="control-from-the-screen-to-the-left"),
+    pytest.param(QRectF(600, 500, 80, 20), QRectF(690, 495, 200, 30), id="beside-on-the-right"),
+    pytest.param(QRectF(1880, 500, 30, 20), QRectF(1670, 495, 200, 30), id="right-edge-goes-left"),
+    pytest.param(QRectF(100, 1060, 50, 15), QRectF(160, 1042, 200, 30), id="bottom-edge-stays-on-screen"),
+    pytest.param(QRectF(-40, 300, 100, 20), QRectF(70, 295, 200, 30), id="control-from-the-screen-to-the-left"),
+    pytest.param(QRectF(20, 500, 1880, 20), QRectF(20, 530, 200, 30), id="no-room-beside-goes-below"),
+    pytest.param(QRectF(20, 1050, 1880, 20), QRectF(20, 1010, 200, 30), id="no-room-beside-or-below-goes-above"),
 ])
-def test_spotlight_caption_stays_on_its_screen(hole, expected):
-    assert caption_rect(hole, QSize(1920, 1080), QSizeF(200, 30)) == expected
+def test_spotlight_caption_stays_on_its_screen_beside_the_control(hole, expected):
+    caption = caption_rect(hole, QSize(1920, 1080), QSizeF(200, 30))
+
+    assert caption == expected
+    assert QRectF(0, 0, 1920, 1080).contains(caption)
+    # Never on the control itself, and never right under it when there is room beside.
+    assert not caption.intersects(hole)
+
+
+def test_on_a_menu_bar_the_caption_goes_below_instead_of_over_the_next_menu():
+    file_menu = QRectF(100, 10, 40, 20)
+    menu_bar = [QRectF(150, 10, 40, 20), QRectF(200, 10, 40, 20), QRectF(250, 10, 50, 20)]
+
+    caption = caption_rect(file_menu, QSize(1920, 1080), QSizeF(200, 30), menu_bar)
+
+    assert caption == QRectF(100, 40, 200, 30)
+    assert not any(caption.intersects(other) for other in menu_bar)
+
+
+def test_in_a_menu_the_caption_goes_beside_instead_of_over_the_next_item():
+    item = QRectF(100, 100, 120, 20)
+    menu = [QRectF(100, 125, 120, 20), QRectF(100, 150, 120, 20), QRectF(100, 75, 120, 20)]
+
+    caption = caption_rect(item, QSize(1920, 1080), QSizeF(200, 30), menu)
+
+    assert caption == QRectF(230, 95, 200, 30)
+
+
+def test_when_every_place_covers_some_words_the_caption_covers_least():
+    control = QRectF(500, 500, 40, 20)
+    # Words all round; the fewest are on the left.
+    others = [
+        QRectF(550, 480, 300, 60), QRectF(280, 500, 20, 10),
+        QRectF(400, 530, 400, 40), QRectF(400, 450, 400, 40),
+    ]
+
+    caption = caption_rect(control, QSize(1920, 1080), QSizeF(200, 30), others)
+
+    assert caption == QRectF(290, 495, 200, 30)
 
 
 def test_prompt_larger_than_its_screen_keeps_its_top_left_corner_visible():

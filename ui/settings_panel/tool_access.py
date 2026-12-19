@@ -45,6 +45,13 @@ LOCAL_FILE_TOOL_ROWS: tuple[tuple[str, str], ...] = (
     ("write_file", "Create or overwrite files in configured file roots."),
 )
 LOCAL_FILE_TOOL_NAMES = {name for name, _note in LOCAL_FILE_TOOL_ROWS}
+# Short notes for OpenWand's own tools. Their model-facing descriptions are long
+# English instructions; add-on and MCP tools keep the description they ship.
+BUILTIN_TOOL_NOTES: dict[str, str] = {
+    "web_search": "Search the web and read the top results.",
+    "retrieve_website": "Read a web page from its address.",
+    "show_screen_guide": "Show step-by-step help in an app you have open.",
+}
 
 _ACCESS_MODE_LABELS = [("Off", "off"), ("Auto", "on")]
 _INHERIT_MODE_LABELS = [("Follow server", ""), ("Off", "off"), ("Auto", "on")]
@@ -264,7 +271,8 @@ class ToolAccessDialog(QDialog):
             layout.addWidget(_separator())
         for spec in other_tools:
             name = _tool_name(spec)
-            desc = _tool_description(spec).strip()[:160]
+            note = BUILTIN_TOOL_NOTES.get(name)
+            desc = t(note) if note else _tool_description(spec).strip()[:160]
             self._add_tool_row(
                 layout,
                 name,

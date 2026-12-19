@@ -41,6 +41,8 @@ from ui.shared.theme import is_dark_mode, theme_colors
 log = logging.getLogger("openwand.ui_host")
 
 _CHAT_AUTO_ELABORATE_MAX_CHARS = 500
+# How long the screen guide's question waits for a reply already being written in its chat.
+_SCREEN_GUIDE_ASK_WAIT_S = 120.0
 
 
 def _configure_linux_ui_platform(
@@ -316,6 +318,46 @@ _NOTICE_DYNAMIC_PATTERNS: tuple[tuple[str, str], ...] = (
     (r"^Claude event: (?P<detail>.+)$", "Claude event: {detail}"),
 )
 
+# Notices that carry an app name, an action's label or an error. They are tried
+# only after the exact line has no translation, so a fixed wording the catalogs
+# already have (e.g. "Code change cancelled. ...") keeps its own translation.
+_NOTICE_FALLBACK_PATTERNS: tuple[tuple[str, str], ...] = (
+    (r"^(?P<label>.+) cancelled\. Nothing ran\.$", "{label} cancelled. Nothing ran."),
+    (r"^(?P<app>.+) change cancelled\. Nothing was changed\.$", "{app} change cancelled. Nothing was changed."),
+    (r"^(?P<app>.+) action cancelled\. Nothing was changed\.$", "{app} action cancelled. Nothing was changed."),
+    (
+        r"^OpenWand couldn't read the selected Calc cells: (?P<error>.+)$",
+        "OpenWand couldn't read the selected Calc cells: {error}",
+    ),
+    (
+        r"^OpenWand couldn't read the active (?P<app>.+?) document\. Return to (?P=app), select some text, and try again\.$",
+        "OpenWand couldn't read the active {app} document. Return to {app}, select some text, and try again.",
+    ),
+    (
+        r"^OpenWand couldn't read the active (?P<app>.+?) slide text\. Select the relevant slide text and try again\.$",
+        "OpenWand couldn't read the active {app} slide text. Select the relevant slide text and try again.",
+    ),
+    (
+        r"^OpenWand couldn't read the selected (?P<app>.+?) cells\. Return to (?P=app), select the range, and try again\.$",
+        "OpenWand couldn't read the selected {app} cells. Return to {app}, select the range, and try again.",
+    ),
+    (r"^OpenWand couldn't prepare the (?P<app>.+?) action: (?P<error>.+)$", "OpenWand couldn't prepare the {app} action: {error}"),
+    (r"^OpenWand couldn't apply the (?P<app>.+?) action: (?P<error>.+)$", "OpenWand couldn't apply the {app} action: {error}"),
+    (r"^OpenWand couldn't run (?P<label>.+?): (?P<error>.+)$", "OpenWand couldn't run {label}: {error}"),
+    (r"^Could not install addon: (?P<error>.+)$", "Could not install addon: {error}"),
+    (r"^(?P<app>.+) fix failed: (?P<error>.+)$", "{app} fix failed: {error}"),
+    (r"^(?P<app>.+) action applied and verified\.$", "{app} action applied and verified."),
+    (
+        r"^Reading the active saved (?P<app>.+?) file and exact selected range\.\.\.$",
+        "Reading the active saved {app} file and exact selected range...",
+    ),
+    (
+        r"^This (?P<app>.+?) tab must be saved before OpenWand can change it safely\.$",
+        "This {app} tab must be saved before OpenWand can change it safely.",
+    ),
+    (r"^(?P<label>.+) completed\.$", "{label} completed."),
+)
+
 
 _SPEECH_NOTICE_LINE_RE = re.compile(
     r"^(?P<label>STT \(speech recognition\)|TTS(?: \((?P<tts_label>[^)]+)\))?): "
@@ -411,7 +453,16 @@ def _translate_notice_line(line: str) -> str:
                 groups["message"] = _translate_health_text(groups["message"])
             return t(template).format(**groups)
     translated = translate_action_text(line)
-    return translated if translated != line else t(line)
+    if translated != line:
+        return translated
+    translated = t(line)
+    if translated != line:
+        return translated
+    for pattern, template in _NOTICE_FALLBACK_PATTERNS:
+        match = re.match(pattern, line)
+        if match:
+            return t(template).format(**match.groupdict())
+    return line
 
 
 def _translate_notice_text(text: str) -> str:
@@ -4419,6 +4470,15 @@ class QtProtocolHost:
                 )
                 if tool_context:
                     payload["tool_context"] = tool_context
+            ask = getattr(self, "_screen_guide_ask_tag", None)
+            if (
+                isinstance(ask, dict)
+                and ask.get("conversation_id") == payload.get("conversation_id")
+                and time.monotonic() - float(ask.get("at") or 0.0) < 10.0
+            ):
+                # This turn is the running guide's question: the AI's guide call updates that guide.
+                self._screen_guide_ask_tag = None
+                payload["screen_guide_ask"] = {"kind": ask.get("kind"), "session": ask.get("session")}
             try:
                 self.emit("ui.chat.request", payload)
                 while True:
@@ -4588,6 +4648,9 @@ class QtProtocolHost:
         if unsubscribe is not None:
             unsubscribe()
         self._reply_response = response
+        # The reply to the guide's own question opens in the panel beside its bar, not in the bubble too.
+        # Only a failure does: the panel has nothing to show then.
+        self._reply_in_guide_panel = bool(getattr(self, "_screen_guide_asks_now", False))
         self._reply_attachment_signature = None
         self._reply_response_unsubscribe = response.subscribe(self._render_reply_response)
         self._render_reply_response(response)
@@ -4595,10 +4658,17 @@ class QtProtocolHost:
     def _render_reply_response(self, response: ResponseState) -> None:
         if response is not getattr(self, "_reply_response", None):
             return
+        if bool(getattr(self, "_suppress_prompt_bubble", False)):
+            return
         guide = getattr(self, "_screen_guide", None)
-        if bool(getattr(self, "_suppress_prompt_bubble", False)) or (guide is not None and guide.target is not None):
+        guiding = guide is not None and guide.target is not None
+        in_panel = getattr(self, "_reply_in_guide_panel", False) and not response.response_error
+        if guiding and (in_panel or getattr(self, "_screen_guide_bubble_hidden", False)):
             return
         self._ensure_bubble().sync_response(response)
+        if guiding:
+            # It may have opened, or grown, over what the guide points at.
+            guide.bubble_changed()
         signature = repr(response.attachments)
         if response.attachments and signature != self._reply_attachment_signature:
             self._reply_attachment_signature = signature
@@ -5857,8 +5927,8 @@ class QtProtocolHost:
             return
         self.emit("ui.settings.open_requested", {"initial_page": "LLM"})
 
-    def _show_chat(self, force_new: bool = False) -> dict[str, Any]:
-        """Show chat."""
+    def _show_chat(self, force_new: bool = False, *, show: bool = True) -> dict[str, Any]:
+        """Show chat. ``show=False`` only builds the window, for a guide asking the AI in it."""
         from ui.chat_window import ChatWindow
 
         if self._chat is None and not getattr(self, "_chat_message_actions_ready", True):
@@ -5911,6 +5981,7 @@ class QtProtocolHost:
                 on_select=self._set_active_conversation,
                 on_context_preview=lambda payload: self.emit("ui.chat.context_preview", payload),
                 on_context_capture=self._chat_context_capture_requested,
+                on_read_aloud=lambda text: self.emit("ui.chat.read_aloud", {"text": text}),
                 on_addon_message_action=lambda payload: self.emit(
                     "ui.chat.message_action.requested",
                     payload,
@@ -5930,10 +6001,11 @@ class QtProtocolHost:
                 auto_message=auto_message or None,
             )
             self._chat.destroyed.connect(lambda: setattr(self, "_chat", None))
-            self._chat.show()
-            self._chat.raise_()
-            self._chat.activateWindow()
-            self._restore_external_reply_stream()
+            if show:
+                self._chat.show()
+                self._chat.raise_()
+                self._chat.activateWindow()
+                self._restore_external_reply_stream()
             self.emit("ui.chat.message_actions.requested", {})
         finally:
             if watchdog is not None:
@@ -6668,6 +6740,11 @@ class QtProtocolHost:
 
         if self._screen_guide is None and action == "start":
             self._screen_guide = ScreenGuide(self.emit)
+            self._screen_guide.ask_ai = self._screen_guide_ask
+            self._screen_guide.open_chat = self._open_screen_guide_chat
+            self._screen_guide.bubble = lambda: self._bubble
+            self._screen_guide.hide_bubble = self._hide_bubble_for_screen_guide
+            self._screen_guide.ended = self._screen_guide_ended
         guide = self._screen_guide
         if guide is None:
             return {"status": "unavailable"} if action == "start" else {}
@@ -6676,23 +6753,102 @@ class QtProtocolHost:
         if action == "stop":
             guide.stop()
             return {}
-        if action == "track":
-            return {"current": guide.track_request(str(params.get("token") or ""), params.get("request_id"))}
-        if action == "result":
-            guide.result(str(params.get("token") or ""), params.get("result") or {})
+        if action == "update":
+            # The AI answered the guide's question in the chat by calling the guide tool again.
+            return {"status": "updated" if guide.new_plan(params.get("steps")) else "ended"}
+        if action == "ask_done":
+            # Only for this guide's question: a guide started since has its own.
+            if str(params.get("session") or "") == guide.session:
+                guide.ask_finished(str(params.get("reply") or ""))
             return {}
         if action == "review":
-            token = str(params.get("token") or "")
-            if not guide.begin_review(token):
+            if not guide.begin_review():
                 return {"decision": "cancel"}
             result: Any = None
             try:
-                result = self._privacy_review_request(**{key: value for key, value in params.items() if key != "token"})
+                result = self._privacy_review_request(**params)
             finally:
                 # "Cancel send" ends the guide, whichever window is in front once the review closes.
                 resumed = guide.end_review(cancelled=isinstance(result, dict) and not result.get("approved"))
             return result if resumed else {"decision": "cancel"}
         return {}
+
+    def _screen_guide_ask(self, question: dict[str, Any]) -> bool:
+        """Ask the AI in the chat the running guide came from; False when there is no such chat.
+
+        The question goes in as the next turn of that chat, so the same AI answers it
+        with the whole conversation, and the question and answer stay in the chat. The
+        AI answers by calling the guide tool again (see the "update" action).
+        """
+        from core.screen_guide import question_context
+
+        conversation_id = str(getattr(self, "_screen_guide_conversation", "") or "")
+        if not conversation_id or not any(
+            str(conv.get("id") or "") == conversation_id for conv in self._all_conversations
+        ):
+            return False
+        kind = "replan" if question.get("kind") == "replan" else "find"
+        steps = question.get("steps") if isinstance(question.get("steps"), list) else []
+        step = question.get("step") if type(question.get("step")) is int else 0
+        if kind == "replan":
+            text = t("Screen guide: please make a new plan from the screen as it is now.")
+        else:
+            current = steps[step] if 0 <= step < len(steps) and isinstance(steps[step], dict) else {}
+            text = t("Screen guide: couldn’t find step {number}, “{instruction}”. Please update the steps.").format(
+                number=step + 1, instruction=str(current.get("instruction") or ""),
+            )
+        context = question_context(kind, steps, step, question.get("rows"), dialog=bool(question.get("dialog")))
+        tag = {"conversation_id": conversation_id, "kind": kind, "session": str(question.get("session") or "")}
+        self._send_screen_guide_question(tag, text, context, time.monotonic())
+        return True
+
+    def _open_screen_guide_chat(self) -> None:
+        """Open the chat the running guide came from, at its latest messages."""
+        conversation = str(getattr(self, "_screen_guide_conversation", "") or "")
+        idx = next(
+            (index for index, conv in enumerate(self._all_conversations) if str(conv.get("id") or "") == conversation),
+            None,
+        )
+        self._show_chat()
+        if idx is not None and self._chat is not None:
+            self._set_active_conversation(idx)
+            self._chat.sync_conversation(idx)
+
+    def _send_screen_guide_question(self, tag: dict[str, Any], text: str, context: str, since: float) -> None:
+        """Send the guide's question once the chat is free: a reply still being written goes first."""
+        from PySide6.QtCore import QTimer
+
+        guide = getattr(self, "_screen_guide", None)
+        if guide is None or guide.target is None or guide.session != tag["session"]:
+            return
+        idx = next(
+            (
+                index for index, conv in enumerate(self._all_conversations)
+                if str(conv.get("id") or "") == tag["conversation_id"]
+            ),
+            None,
+        )
+        if idx is None:
+            guide.ask_finished()
+            return
+        if self._chat is None:
+            # Built hidden: the guide is over the app, and the chat shows the turn when opened.
+            self._show_chat(show=False)
+        chat = self._chat
+        if chat is None or chat._streaming:
+            if time.monotonic() - since < _SCREEN_GUIDE_ASK_WAIT_S:
+                QTimer.singleShot(250, lambda: self._send_screen_guide_question(tag, text, context, since))
+            else:
+                guide.ask_finished()
+            return
+        self._set_active_conversation(idx)
+        chat.sync_conversation(idx)
+        self._screen_guide_ask_tag = {**tag, "at": time.monotonic()}
+        self._screen_guide_asks_now = True
+        try:
+            chat._send(text, context=context)
+        finally:
+            self._screen_guide_asks_now = False
 
     def _start_screen_guide(self, guide: Any, params: dict[str, Any]) -> dict[str, Any]:
         """Warn first when the setting is on, then start the guide; report what happened."""
@@ -6703,6 +6859,8 @@ class QtProtocolHost:
         target = guide.target_for(int(params.get("hwnd") or 0)) if steps else None
         if target is None:
             return {"status": "unavailable"}
+        # The chat the guide came from: it asks the AI there when it can't find a step.
+        self._screen_guide_conversation = str(params.get("conversation_id") or "")
         guide.prepare()
         never_again = False
         if params.get("warn", True):
@@ -6711,33 +6869,24 @@ class QtProtocolHost:
                 guide.release_later()
                 return {"status": "cancelled"}
             never_again = choice == NEVER
-        started = guide.start(target, steps, self._hide_prompt_for_screen_guide)
+        self._screen_guide_bubble_hidden = False
+        started = guide.start(target, steps)
         if not started:
             guide.release_later()
         return {"status": "started" if started else "unavailable", "never_again": never_again}
 
-    def _hide_prompt_for_screen_guide(self) -> Any:
-        """Hide Chat and the reply bubble; return how to show them again."""
-        chat = self._chat if self._chat is not None and self._chat.isVisible() else None
-        bubble = self._bubble if self._bubble is not None and self._bubble.isVisible() else None
-        if chat is not None:
-            chat.hide()
-        if bubble is not None:
-            bubble.hide()
+    def _hide_bubble_for_screen_guide(self) -> None:
+        """The reply bubble is over what the guide needs: keep it away until this guide ends."""
+        self._screen_guide_bubble_hidden = True
+        if self._bubble is not None:
+            self._bubble.hide()
 
-        def restore() -> None:
-            if chat is not None and self._chat is chat:
-                chat.show()
-                chat.raise_()
-            if bubble is not None and self._bubble is bubble:
-                response = getattr(self, "_reply_response", None)
-                if response is not None:
-                    # Replies that arrived during the guide were not drawn.
-                    self._render_reply_response(response)
-                else:
-                    bubble.show()
-
-        return restore
+    def _screen_guide_ended(self) -> None:
+        """Bring back a reply that had to make way, if the user still needs it: it is being written, or it failed."""
+        response = getattr(self, "_reply_response", None)
+        hidden, self._screen_guide_bubble_hidden = getattr(self, "_screen_guide_bubble_hidden", False), False
+        if hidden and response is not None and (not response.terminal or response.response_error):
+            self._render_reply_response(response)
 
     def _privacy_review_request(
         self,

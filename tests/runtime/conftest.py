@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 import config
+from runtime.supervisor import flows as flows_module
 from runtime.supervisor.flows import FlowController
 
 
@@ -55,3 +58,11 @@ def _isolated_config(monkeypatch):
         yield
     finally:
         _restore_config_globals(snapshot)
+
+
+@pytest.fixture(autouse=True)
+def _screen_guide_platform_neutral(monkeypatch):
+    """Run flow tests as on a non-Windows machine, so expected tool lists do not
+    depend on where the suite runs. The Screen Guide tool is offered only on
+    Windows; tests about it switch the platform to win32 themselves."""
+    monkeypatch.setattr(flows_module, "sys", SimpleNamespace(platform="linux"))

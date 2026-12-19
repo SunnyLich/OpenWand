@@ -40,7 +40,18 @@ from ui.addon_manager import (
 
 @pytest.fixture
 def qapp():
-    return QApplication.instance() or QApplication(["openwand-addon-ui-tests"])
+    """The application; every window a test opened is destroyed when the test ends.
+
+    A closed window isn't deleted. Left to Python's last garbage collection, dozens of
+    them are taken apart in any order, which crashed the process on GitHub's Windows.
+    """
+    app = QApplication.instance() or QApplication(["openwand-addon-ui-tests"])
+    yield app
+    for window in app.topLevelWidgets():
+        window.close()
+        window.deleteLater()
+    app.processEvents()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 class FakeAddonManager:

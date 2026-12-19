@@ -125,11 +125,15 @@ def _main() -> int:
     from openwand_brain.handlers import set_runtime_event_emitter
     set_runtime_event_emitter(lambda event, data: emit_event(event, data, None))
 
-    def respond(req_id, ok: bool, *, result=None, error=None, provider_error=None) -> None:
+    def respond(
+        req_id, ok: bool, *, result=None, error=None, provider_error=None, user_cancelled: bool = False,
+    ) -> None:
         """Handle respond for runtime brain openwand brain host."""
         response = protocol.make_response(req_id, ok, result=result, error=error)
         if isinstance(provider_error, dict):
             response["provider_error"] = provider_error
+        if user_cancelled:
+            response["user_cancelled"] = True
         send(response)
 
     def dispatch(req: dict) -> None:
@@ -164,7 +168,10 @@ def _main() -> int:
             _log_handler_error(method, exc)
             info = getattr(exc, "provider_error", None)
             message = info.get("message", str(exc)) if isinstance(info, dict) else str(exc)
-            respond(req_id, False, error=f"{type(exc).__name__}: {message}", provider_error=info)
+            respond(
+                req_id, False, error=f"{type(exc).__name__}: {message}", provider_error=info,
+                user_cancelled=bool(getattr(exc, "user_cancelled", False)),
+            )
 
     while True:
         req = protocol.read_message(stdin)

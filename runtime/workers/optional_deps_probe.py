@@ -239,6 +239,7 @@ def main(argv: list[str] | None = None) -> int:
     valid_probes = {
         "torch-status",
         "kokoro-runtime-status",
+        "kokoro-tts-test",
         "stt-runtime-status",
         "stt-model-status",
         "elevenlabs-runtime-status",
@@ -250,6 +251,16 @@ def main(argv: list[str] | None = None) -> int:
     _configure_dependency_path(optional_dir)
     if probe == "torch-status":
         status = _torch_status()
+    elif probe == "kokoro-tts-test":
+        if len(args) != 5:
+            print(json.dumps({"valid": False, "error": "Expected voice, language and device."}))
+            return 2
+        from core import tts
+        ok, message = tts.test_connection(
+            provider="kokoro", kokoro_voice=args[2],
+            kokoro_lang_code=args[3], kokoro_device=args[4],
+        )
+        status = {"valid": ok, "error": "" if ok else message}
     elif probe == "kokoro-runtime-status":
         status = _kokoro_runtime_status()
     elif probe == "stt-runtime-status":

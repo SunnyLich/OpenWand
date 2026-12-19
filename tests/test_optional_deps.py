@@ -3092,3 +3092,49 @@ def test_missing_release_checklists_do_not_claim_missing_packages(monkeypatch, t
     assert status["missing"] == []
     assert "checklist files are missing or unreadable" in status["message"]
     assert "unsupported" not in status["message"]
+
+
+@pytest.mark.parametrize("ok", [True, False])
+def test_kokoro_speech_test_runs_in_bounded_subprocess(monkeypatch, ok):
+    from core import optional_deps
+    captured = {}
+    def fake_probe(probe, default, **kwargs):
+        captured.update(probe=probe, **kwargs)
+        return {"valid": ok, "error": "missing Chinese dependency"}
+    monkeypatch.setattr(optional_deps, "_optional_probe_status", fake_probe)
+    monkeypatch.setattr(optional_deps, "optional_package_runtime_status", lambda *a, **kw: {"source": "managed"})
+    result, message = optional_deps.kokoro_test_connection_subprocess("zm_yunxi", "z", "auto")
+    assert result is ok
+    assert captured["probe"] == "kokoro-tts-test"
+    assert captured["extra_args"] == ["zm_yunxi", "z", "auto"]
+    assert captured["timeout"] == 120
+    if not ok:
+        assert message == "missing Chinese dependency"
+
+
+def test_kokoro_all_install_locks_include_chinese_dependencies():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    locks = list((root / "requirements" / "optional").glob("*/*/kokoro-*.lock"))
+    assert len(locks) == 10
+    for path in locks:
+        text = path.read_text(encoding="utf-8")
+        for package in ("ordered-set", "cn2an", "jieba", "pypinyin", "pypinyin-dict"):
+            assert f"\n{package}==" in text, (path, package)
+
+
+def test_kokoro_speech_probe_passes_selected_voice_and_language(monkeypatch, capsys):
+    import json
+
+    from core import tts
+    from runtime.workers import optional_deps_probe
+    captured = {}
+    monkeypatch.setattr(optional_deps_probe, "_configure_dependency_path", lambda _path: None)
+    def test_connection(**kwargs):
+        captured.update(kwargs)
+        return False, "No module named ordered_set"
+    monkeypatch.setattr(tts, "test_connection", test_connection)
+    assert optional_deps_probe.main(["kokoro-tts-test", "unused", "zm_yunxi", "z", "cpu"]) == 0
+    assert captured == {"provider": "kokoro", "kokoro_voice": "zm_yunxi", "kokoro_lang_code": "z", "kokoro_device": "cpu"}
+    status = json.loads(capsys.readouterr().out)
+    assert status == {"valid": False, "error": "No module named ordered_set"}

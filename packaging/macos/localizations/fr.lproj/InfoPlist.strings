@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "OpenWand";
+"NSMicrophoneUsageDescription" = "OpenWand utilise le micro pour la saisie vocale lorsque vous activez les fonctions vocales.";
+"NSAppleEventsUsageDescription" = "OpenWand utilise l’accès d’automatisation pour le contexte des applications et le collage des résultats.";

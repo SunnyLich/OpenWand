@@ -408,6 +408,37 @@ def set_live_model_tool_ui_callback(callback: Callable[[dict], object] | None) -
     _LIVE_TOOL_CONTEXT.model_tool_ui_callback = callback
 
 
+def set_live_screen_guide_apps(apps: list[str] | None) -> None:
+    """Set the open programs the screen guide offers as choices in this request."""
+    if not apps:
+        if hasattr(_LIVE_TOOL_CONTEXT, "screen_guide_apps"):
+            delattr(_LIVE_TOOL_CONTEXT, "screen_guide_apps")
+        return
+    _LIVE_TOOL_CONTEXT.screen_guide_apps = list(apps)
+
+
+def _with_live_screen_guide_apps(schemas: list[dict]) -> list[dict]:
+    """Put this request's open programs into the screen guide schema, in either schema format."""
+    apps = getattr(_LIVE_TOOL_CONTEXT, "screen_guide_apps", None)
+    if not apps:
+        return schemas
+    result: list[dict] = []
+    for schema in schemas:
+        function = schema.get("function") if isinstance(schema.get("function"), dict) else None
+        if function is not None and function.get("name") == screen_guide.TOOL_NAME:
+            description, parameters = screen_guide.with_open_apps(
+                str(function.get("description") or ""), dict(function.get("parameters") or {}), apps,
+            )
+            schema = {**schema, "function": {**function, "description": description, "parameters": parameters}}
+        elif function is None and schema.get("name") == screen_guide.TOOL_NAME and "input_schema" in schema:
+            description, input_schema = screen_guide.with_open_apps(
+                str(schema.get("description") or ""), dict(schema.get("input_schema") or {}), apps,
+            )
+            schema = {**schema, "description": description, "input_schema": input_schema}
+        result.append(schema)
+    return result
+
+
 def set_live_background_task_event_callback(callback: Callable[[dict], None] | None) -> None:
     """Set the lifecycle callback for background tasks started by this model request."""
     if callback is None:
@@ -533,11 +564,11 @@ def _consume_model_tool_ui_request(name: str, result: str) -> str:
         # Wait for the user's decision so the reply can say truthfully whether
         # the guide is on screen. Without a live UI the guide cannot start.
         callback = getattr(_LIVE_TOOL_CONTEXT, "model_tool_ui_callback", None)
-        steps = screen_guide.read_plan(request.get("steps"))
+        guide = screen_guide.guide_request(request)
         response = None
-        if callback is not None and steps:
+        if callback is not None and guide is not None:
             try:
-                response = callback({"action": action, "steps": steps})
+                response = callback(guide)
             except Exception:
                 response = None
         payload.update(screen_guide.tool_outcome(response))
@@ -881,43 +912,66 @@ def _execute_background_task_status(inputs: dict) -> str:
     return _stdlib_json.dumps(result, ensure_ascii=False)
 
 
+def screen_guide_tool_spec() -> ToolSpec:
+    """The screen guide tool, shared by OpenWand chat and the Claude Agent harness."""
+    return ToolSpec(
+        name=screen_guide.TOOL_NAME,
+        description=(
+            "Show a live, click-through walkthrough in a Windows app the user has open. "
+            "Use when the user wants help finding controls or doing a task in an app, "
+            "such as showing where to click to export a PDF. Use the normal answer for a general question. "
+            "Set app to the app's name (for example Paint.NET or Word) when the user names it or it is clear; "
+            "omit it for the app the user was just using. OpenWand brings that app to the front. "
+            "Plan the whole route now, including menus and dialogs that will appear later, "
+            "with likely exact text labels and alternatives for each click. "
+            "Write labels in the app's own display language: an app in Chinese shows Chinese labels "
+            "even when the user writes in English, so add the English label as an alternative when unsure. "
+            "End at the user's requested action, such as clicking Save. "
+            "The guide finds controls by the text written on them, and every step is one click: "
+            "it can't point at a button that is only an icon, so use a menu item or text label that "
+            "does the same thing, and tell the user about typing or dragging in your reply instead. "
+            "OpenWand finds each step on the user's screen from your labels, so give the control's exact words "
+            "and every wording it may have. The user does every click."
+            + screen_guide.language_note(screen_guide.display_language())
+            + " "
+            "If the guide can't find a step, or the user asks it for a new plan, it sends a [Screen guide] "
+            "message in this chat with the text it read from the app's window: answer it by calling this tool "
+            "again with the steps it asks for, using labels exactly as they appear in that text, and keep any "
+            "written reply to one short sentence."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string", "maxLength": screen_guide.MAX_APP_NAME,
+                    "description": "Name or window title of the open app to guide. Omit for the app the user was using.",
+                },
+                "steps": {
+                    "type": "array", "minItems": 1, "maxItems": screen_guide.MAX_STEPS,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "instruction": {"type": "string", "maxLength": 120},
+                            "labels": {
+                                "type": "array", "minItems": 1, "maxItems": screen_guide.MAX_LABELS,
+                                "items": {"type": "string", "maxLength": 60},
+                                "description": "Likely visible labels in preference order.",
+                            },
+                        },
+                        "required": ["instruction", "labels"],
+                    },
+                },
+            },
+            "required": ["steps"],
+        },
+        executor=screen_guide.execute_tool,
+    )
+
+
 def _register_builtin_tools() -> None:
     """Handle register builtin tools for LLM clients client."""
     if sys.platform == "win32":
-        _TOOL_REGISTRY.register_builtin(ToolSpec(
-            name=screen_guide.TOOL_NAME,
-            description=(
-                "Show a live, click-through walkthrough on the user's current Windows app. "
-                "Use when the user wants help finding controls or doing a task in the current app, "
-                "such as showing where to click to export a PDF. Use the normal answer for a general question. "
-                "Plan the whole route now, including menus and dialogs that will appear later, "
-                "with likely exact text labels and alternatives for each click. "
-                "End at the user's requested action, such as clicking Save. "
-                "OpenWand verifies labels as they become visible. The user does every click."
-            ),
-            input_schema={
-                "type": "object",
-                "properties": {
-                    "steps": {
-                        "type": "array", "minItems": 1, "maxItems": screen_guide.MAX_STEPS,
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "instruction": {"type": "string", "maxLength": 120},
-                                "labels": {
-                                    "type": "array", "minItems": 1, "maxItems": screen_guide.MAX_LABELS,
-                                    "items": {"type": "string", "maxLength": 60},
-                                    "description": "Likely visible labels in preference order.",
-                                },
-                            },
-                            "required": ["instruction", "labels"],
-                        },
-                    },
-                },
-                "required": ["steps"],
-            },
-            executor=screen_guide.execute_tool,
-        ))
+        _TOOL_REGISTRY.register_builtin(screen_guide_tool_spec())
     _TOOL_REGISTRY.register_builtin(
         ToolSpec(
             name="web_search",
@@ -1484,7 +1538,7 @@ def _get_tool_schemas(
         spec = _TOOL_REGISTRY.get_tool("memory_save")
         if spec is not None:
             schemas.append(spec.anthropic_schema())
-    return schemas
+    return _with_live_screen_guide_apps(schemas)
 
 
 def _get_openai_tool_schemas(
@@ -1530,7 +1584,7 @@ def _get_openai_tool_schemas(
         spec = _TOOL_REGISTRY.get_tool("memory_save")
         if spec is not None:
             schemas.append(spec.openai_schema())
-    return schemas
+    return _with_live_screen_guide_apps(schemas)
 
 
 def _get_responses_tool_schemas(
@@ -2415,6 +2469,33 @@ def _with_responses_reasoning(
     reasoning.setdefault("effort", effort)
     current["reasoning"] = reasoning
     return current
+
+
+# Gemini's OpenAI-compatible endpoint takes these reasoning_effort values.
+_GOOGLE_REASONING_EFFORTS = {"none", "minimal", "low", "medium", "high"}
+
+
+def _apply_chat_reasoning(
+    kwargs: dict,
+    *,
+    provider: str,
+    reasoning_effort: str | None = None,
+) -> None:
+    """Send the reasoning effort to Gemini's OpenAI-compatible endpoint.
+
+    Without it Gemini thinks at its default depth: a one-word reply took 8-20 s
+    instead of about 3 s. ``None`` means the configured chat effort. A value the
+    endpoint rejects is dropped by the usual unsupported-field retry.
+    """
+    if provider != "google":
+        return
+    if reasoning_effort is None:
+        effort = _chat_reasoning_effort()
+    else:
+        effort = str(reasoning_effort or "").strip().lower()
+    effort = "high" if effort == "xhigh" else effort
+    if effort in _GOOGLE_REASONING_EFFORTS:
+        kwargs["reasoning_effort"] = effort
 
 
 def _recover_openai_compat_kwargs(
@@ -4996,6 +5077,7 @@ def _stream_single_response_route(
             json_mode=json_mode,
             history=history,
             system_prompt=system_prompt,
+            reasoning_effort=reasoning_effort,
         )
     elif provider == "anthropic":
         yield from _stream_anthropic(
@@ -5112,6 +5194,7 @@ def _stream_openai_compat(
     json_mode: bool = False,
     history: list[dict] | None = None,
     system_prompt: str | None = None,
+    reasoning_effort: str | None = None,
 ) -> Generator[str, None, None]:
     """Stream openai compat."""
     import json as _json
@@ -5198,6 +5281,7 @@ def _stream_openai_compat(
     # uses its own per-model maximum. None means "unspecified" -> a safe default.
     if max_tokens != 0:
         _apply_max_output(kwargs, model, max_tokens or _QUERY_DEFAULT_MAX_TOKENS)
+    _apply_chat_reasoning(kwargs, provider=provider, reasoning_effort=reasoning_effort)
     if tools:
         kwargs["tools"] = tools
         if cap.supports_parallel_tools is True:
@@ -5249,6 +5333,7 @@ def _stream_openai_compat(
             json_mode=json_mode,
             history=history,
             system_prompt=system_prompt,
+            reasoning_effort=reasoning_effort,
         )
 
     if tools and not allow_screenshot_tool and not image_base64:
@@ -5343,6 +5428,7 @@ def _stream_openai_compat(
                 json_mode=json_mode,
                 history=history,
                 system_prompt=system_prompt,
+                reasoning_effort=reasoning_effort,
             )
             return
         if tools and _tools_not_supported_error(exc):
@@ -5497,6 +5583,7 @@ def _stream_openai_compat(
         _apply_sampling(follow_up_kwargs, current_model, 0.5 if temperature is None else temperature)
         if max_tokens != 0:
             _apply_max_output(follow_up_kwargs, current_model, max_tokens or _QUERY_DEFAULT_MAX_TOKENS)
+        _apply_chat_reasoning(follow_up_kwargs, provider=provider, reasoning_effort=reasoning_effort)
         if tools and not vision_mode:
             follow_up_kwargs["tools"] = tools
         _emit_live_progress("Preparing response...")

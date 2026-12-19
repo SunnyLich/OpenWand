@@ -22,6 +22,47 @@ def test_rate_limit_notice_is_translated_and_keeps_provider_error(qapp, monkeypa
         i18n.set_language("en", app=qapp)
 
 
+def test_action_notices_with_app_names_are_translated_in_every_language(qapp, monkeypatch):
+    """Notices built around an app name, label or error must not stay English."""
+    import config
+    from runtime.workers.ui_host import _translate_notice_text
+    from ui import i18n
+
+    samples = {
+        "Excel action cancelled. Nothing was changed.": ("Excel",),
+        "Word change cancelled. Nothing was changed.": ("Word",),
+        "Summarize cancelled. Nothing ran.": ("Summarize",),
+        "OpenWand couldn't read the active Word document. Return to Word, select some text, and try again.": ("Word",),
+        "OpenWand couldn't read the selected Excel cells. Return to Excel, select the range, and try again.": ("Excel",),
+        "OpenWand couldn't read the active PowerPoint slide text. Select the relevant slide text and try again.": ("PowerPoint",),
+        "OpenWand couldn't prepare the Notepad action: file moved": ("Notepad", "file moved"),
+        "OpenWand couldn't apply the Excel action: sheet locked": ("Excel", "sheet locked"),
+        "OpenWand couldn't run Summarize: timed out": ("Summarize", "timed out"),
+        "VS Code fix failed: no diff": ("VS Code", "no diff"),
+        "Could not install addon: bad archive": ("bad archive",),
+        "Warming up speech model - the first transcription is slower...": (),
+        "This app action is not available in the current OpenWand build.": (),
+    }
+    try:
+        for lang in ("zh", "zh-Hant", "es", "fr"):
+            monkeypatch.setattr(config, "APP_LANGUAGE", lang)
+            i18n.set_language(lang, app=qapp)
+            for source, kept in samples.items():
+                translated = _translate_notice_text(source)
+                assert translated != source, (lang, source)
+                assert all(part in translated for part in kept), (lang, source, translated)
+            # A wording the catalogs already have keeps its own translation.
+            assert _translate_notice_text("Code change cancelled. Nothing was changed.") == i18n.t(
+                "Code change cancelled. Nothing was changed."
+            )
+    finally:
+        i18n.set_language("en", app=qapp)
+    monkeypatch.setattr(config, "APP_LANGUAGE", "en")
+    assert _translate_notice_text("Excel action cancelled. Nothing was changed.") == (
+        "Excel action cancelled. Nothing was changed."
+    )
+
+
 def test_overlay_amplitude_is_clamped_and_emitted() -> None:
     from runtime.workers.ui_host import QtProtocolHost
 
@@ -74,6 +115,113 @@ def test_suppressed_prompt_presentation_skips_only_reply_bubble() -> None:
     host._reply_presentation(suppress_bubble=False)
     assert host._reply_reset() == {"reset": True}
     assert bubble.cleared == 1
+
+
+def _guided_host():
+    """A host with a guide on the screen; its bubble notes each reply it is given."""
+    from types import SimpleNamespace
+
+    from runtime.workers.ui_host import QtProtocolHost
+
+    class Bubble:
+        def __init__(self) -> None:
+            self.shown = []
+            self.hidden = 0
+
+        def sync_response(self, response) -> None:
+            self.shown.append(response.response_error or response.reply_text)
+
+        def hide(self) -> None:
+            self.hidden += 1
+
+    host = QtProtocolHost.__new__(QtProtocolHost)
+    host._bubble = bubble = Bubble()
+    host._ensure_bubble = lambda: bubble  # type: ignore[method-assign]
+    checked = []
+    host._screen_guide = SimpleNamespace(
+        target=object(), session="guide-1", bubble_changed=lambda: checked.append(True), ask_finished=lambda: None,
+    )
+    return host, bubble, checked
+
+
+def test_the_reply_shows_during_a_screen_guide_and_not_again_after_it() -> None:
+    from ui.response_state import ResponseState
+
+    host, bubble, checked = _guided_host()
+    response = ResponseState()
+    host._bind_reply_response(response)
+    response.feed({"text": "The steps are on your screen."})
+
+    # Each time it is drawn the guide checks that it is not in the way.
+    assert bubble.shown[-1] == "The steps are on your screen." and len(checked) == len(bubble.shown)
+
+    response.set_final("The steps are on your screen.")
+    response.finish()
+    drawn = len(bubble.shown)
+    host._screen_guide.target = None
+    host._screen_guide_ended()
+    assert len(bubble.shown) == drawn and bubble.hidden == 0
+
+
+def test_a_reply_that_made_way_for_the_guide_comes_back_only_if_still_needed() -> None:
+    from ui.response_state import ResponseState
+
+    for ending, back in (("complete", False), ("writing", True), ("failed", True)):
+        host, bubble, _checked = _guided_host()
+        response = ResponseState()
+        host._bind_reply_response(response)
+        response.feed({"text": "The steps"})
+        host._hide_bubble_for_screen_guide()
+        drawn = len(bubble.shown)
+        assert bubble.hidden == 1
+        response.feed({"text": " are on your screen."})
+        if ending == "complete":
+            response.set_final("The steps are on your screen.")
+            response.finish()
+        elif ending == "failed":
+            response.fail("The provider stopped.")
+        # Out of the guide's way until it ends.
+        assert len(bubble.shown) == drawn
+
+        host._screen_guide.target = None
+        host._screen_guide_ended()
+        assert (len(bubble.shown) > drawn) is back, ending
+
+
+def test_the_answer_to_the_guides_own_question_is_not_in_the_bubble_too() -> None:
+    from ui.response_state import ResponseState
+
+    host, bubble, _checked = _guided_host()
+    sent = []
+
+    class Chat:
+        _streaming = False
+
+        def sync_conversation(self, _idx) -> None:
+            pass
+
+        def _send(self, text, *, context="") -> None:
+            response = ResponseState()
+            sent.append(response)
+            host._bind_chat_response(response)
+
+    host._chat = Chat()
+    host._all_conversations = [{"id": "origin", "messages": []}]
+    host._set_active_conversation = lambda _idx: None  # type: ignore[method-assign]
+    tag = {"conversation_id": "origin", "kind": "find", "session": "guide-1"}
+
+    host._send_screen_guide_question(tag, "question", "context", 0.0)
+    sent[0].feed({"text": "It is called Datei here."})
+    assert bubble.shown == []
+    # Why there is no answer is worth saying.
+    sent[0].fail("The provider stopped.")
+    assert len(bubble.shown) == 1
+
+    # A message the user writes during the guide is answered in the bubble as usual.
+    own = ResponseState()
+    host._bind_chat_response(own)
+    own.feed({"text": "Yes."})
+    assert bubble.shown[-1] == "Yes."
 
 
 def test_begin_overlay_conversation_targets_the_persisted_chat() -> None:

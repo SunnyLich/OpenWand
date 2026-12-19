@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import socket
+import struct
 import threading
 import urllib.error
 import urllib.request
@@ -215,6 +216,51 @@ def test_oauth_callback_server_does_not_resolve_fqdn(monkeypatch):
         assert server.server_name == chatgpt_auth._OAUTH_BIND_HOST
     finally:
         server.server_close()
+
+
+def test_browser_oauth_finishes_when_the_browser_hangs_up_before_the_page(monkeypatch):
+    """A result that arrived counts even if the reply page could not be sent."""
+    port = _free_local_port()
+    monkeypatch.setattr(chatgpt_auth, "_OAUTH_PORT", port)
+    replying = threading.Event()
+    hung_up = threading.Event()
+    finished = threading.Event()
+    errors: list[str] = []
+
+    def page(_message):
+        """Hold the reply until the browser has dropped the connection."""
+        replying.set()
+        assert hung_up.wait(_ASYNC_OAUTH_TEST_TIMEOUT)
+        return "<html></html>"
+
+    def browser():
+        sock = socket.create_connection(("127.0.0.1", port), _ASYNC_OAUTH_TEST_TIMEOUT)
+        sock.sendall(
+            b"GET /auth/callback?error=access_denied&error_description=declined HTTP/1.1\r\n"
+            b"Host: localhost\r\n\r\n"
+        )
+        replying.wait(_ASYNC_OAUTH_TEST_TIMEOUT)
+        # Close with a reset, so the app's next write fails.
+        linger = struct.pack("hh" if os.name == "nt" else "ii", 1, 0)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, linger)
+        sock.close()
+        hung_up.set()
+
+    def open_browser(_url):
+        threading.Thread(target=browser, daemon=True).start()
+        return True
+
+    monkeypatch.setattr(chatgpt_auth, "_html_error", page)
+    monkeypatch.setattr(webbrowser, "open", open_browser)
+
+    def on_error(message):
+        errors.append(message)
+        finished.set()
+
+    chatgpt_auth.start_browser_login(lambda _tokens: pytest.fail("not signed in"), on_error)
+
+    assert finished.wait(_ASYNC_OAUTH_TEST_TIMEOUT)
+    assert errors == ["declined"]
 
 
 def test_browser_oauth_reports_when_system_browser_cannot_open(monkeypatch):

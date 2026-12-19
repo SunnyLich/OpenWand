@@ -36,7 +36,7 @@
     </message>
     <message>
       <source>Check provider, speech, hotkey, and privacy readiness.</source>
-      <translation>檢查供應商、語音、快捷鍵和隱私狀態。</translation>
+      <translation>檢查供應商、語音、快速鍵和隱私狀態。</translation>
     </message>
     <message>
       <source>Setup check</source>
@@ -248,7 +248,7 @@
     </message>
     <message>
       <source> Settings</source>
-      <translation> 設置</translation>
+      <translation> 設定</translation>
     </message>
     <message>
       <source>'Let model decide' screenshots do not work with ChatGPT or Copilot. Pick a different Chat model, or turn screenshots On instead.</source>
@@ -268,19 +268,19 @@
     </message>
     <message>
       <source>+ Add API Key</source>
-      <translation>+ 添加 API 密鑰</translation>
+      <translation>+ 新增 API 金鑰</translation>
     </message>
     <message>
       <source>+ Add Caller Hotkey</source>
-      <translation>+ 新增呼叫快捷鍵</translation>
+      <translation>+ 新增呼叫快速鍵</translation>
     </message>
     <message>
       <source>+ Add fallback model</source>
-      <translation>+ 添加備用模型</translation>
+      <translation>+ 新增備用模型</translation>
     </message>
     <message>
       <source>+ Add row</source>
-      <translation>+ 添加行</translation>
+      <translation>+ 新增行</translation>
     </message>
     <message>
       <source>Ask anything</source>
@@ -324,11 +324,11 @@
     </message>
     <message>
       <source>API KEYS</source>
-      <translation>API 密鑰</translation>
+      <translation>API 金鑰</translation>
     </message>
     <message>
       <source>API Key</source>
-      <translation>API 密鑰</translation>
+      <translation>API 金鑰</translation>
     </message>
     <message>
       <source>API Keys</source>
@@ -340,11 +340,11 @@
     </message>
     <message>
       <source>API keys are saved to the OS keychain. Leave blank to keep the stored key.</source>
-      <translation>API 密鑰會保存到系統鑰匙串。留空可保留已保存的密鑰。</translation>
+      <translation>API 金鑰會儲存到系統鑰匙圈。留空可保留已儲存的金鑰。</translation>
     </message>
     <message>
       <source>APP SETTINGS</source>
-      <translation>程式設置</translation>
+      <translation>程式設定</translation>
     </message>
     <message>
       <source>App Settings</source>
@@ -356,7 +356,7 @@
     </message>
     <message>
       <source>Add</source>
-      <translation>添加</translation>
+      <translation>新增</translation>
     </message>
     <message>
       <source>Add Agent</source>
@@ -368,47 +368,47 @@
     </message>
     <message>
       <source>Add a message.</source>
-      <translation>請添加消息。</translation>
+      <translation>請新增訊息。</translation>
     </message>
     <message>
       <source>Add a row for each provider you want to use. Alias is optional - useful when you have multiple keys for the same provider. Custom endpoints are configured below.</source>
-      <translation>為每個要使用的提供者新增一列。別名是選填的，當同一提供者有多個密鑰時很有用。自訂端點在下方配置。</translation>
+      <translation>為每個要使用的提供者新增一列。別名是選填的，當同一提供者有多個金鑰時很有用。自訂端點在下方設定。</translation>
     </message>
     <message>
       <source>Add a short instruction, correction, or context update.</source>
-      <translation>添加一條簡短指令、修正或上下文更新。</translation>
+      <translation>新增一條簡短指令、修正或上下文更新。</translation>
     </message>
     <message>
       <source>Add at least two agents first.</source>
-      <translation>請先添加至少兩個代理。</translation>
+      <translation>請先新增至少兩個代理。</translation>
     </message>
     <message>
       <source>Add fact:</source>
-      <translation>添加事實：</translation>
+      <translation>新增事實：</translation>
     </message>
     <message>
       <source>Add modifier or use F-key</source>
-      <translation>添加修飾鍵或使用 F 鍵</translation>
+      <translation>新增修飾鍵或使用 F 鍵</translation>
     </message>
     <message>
       <source>Add selection as context</source>
-      <translation>將所選內容添加為上下文</translation>
+      <translation>將所選內容新增為上下文</translation>
     </message>
     <message>
       <source>Added as context!</source>
-      <translation>已添加為上下文！</translation>
+      <translation>已新增為上下文！</translation>
     </message>
     <message>
       <source>Addon Environment</source>
-      <translation>插件環境</translation>
+      <translation>附加元件環境</translation>
     </message>
     <message>
       <source>Addon Install Failed</source>
-      <translation>插件安裝失敗</translation>
+      <translation>附加元件安裝失敗</translation>
     </message>
     <message>
       <source>Addon Installed</source>
-      <translation>插件已安裝</translation>
+      <translation>附加元件已安裝</translation>
     </message>
     <message>
       <source>Addon Manager</source>
@@ -420,19 +420,19 @@
     </message>
     <message>
       <source>Addons are Python packages in the &lt;code&gt;addons/&lt;/code&gt; folder. Each addon runs in its own host process.</source>
-      <translation>插件是 &lt;code&gt;addons/&lt;/code&gt; 檔案夾中的 Python 包。每個插件都會在自己的宿主進程中運行。</translation>
+      <translation>附加元件是 &lt;code&gt;addons/&lt;/code&gt; 資料夾中的 Python 套件。每個附加元件都會在自己的宿主處理程序中運行。</translation>
     </message>
     <message>
       <source>Addons are Python packages in the addons/ folder. Each addon runs in its own host process.</source>
-      <translation>附加元件是 addons/ 資料夾中的 Python 套件。每個附加元件都在自己的主機進程中執行。</translation>
+      <translation>附加元件是 addons/ 資料夾中的 Python 套件。每個附加元件都在自己的主機處理程序中執行。</translation>
     </message>
     <message>
       <source>Advanced Settings</source>
-      <translation>進階設置</translation>
+      <translation>進階設定</translation>
     </message>
     <message>
       <source>Agent Communication Map</source>
-      <translation>代理通信圖</translation>
+      <translation>代理通訊圖</translation>
     </message>
     <message>
       <source>Agent Detail</source>
@@ -476,7 +476,7 @@
     </message>
     <message>
       <source>Agents &amp; Communication</source>
-      <translation>代理與通信</translation>
+      <translation>代理與通訊</translation>
     </message>
     <message>
       <source>Alias</source>
@@ -582,7 +582,7 @@
     </message>
     <message>
       <source>Auto document chars</source>
-      <translation>自動文件字符數</translation>
+      <translation>自動文件字元數</translation>
     </message>
     <message>
       <source>Auto screenshot needs an Image model. Pick one under Image model.</source>
@@ -594,7 +594,7 @@
     </message>
     <message>
       <source>Auto-elaborate when opening chat</source>
-      <translation>打開聊天時自動展開說明</translation>
+      <translation>開啟聊天時自動展開說明</translation>
     </message>
     <message>
       <source>Auto-hide icon (only visible when active)</source>
@@ -634,7 +634,7 @@
     </message>
     <message>
       <source>Browser fetch chars</source>
-      <translation>瀏覽器抓取字符數</translation>
+      <translation>瀏覽器抓取字元數</translation>
     </message>
     <message>
       <source>Browser/Web</source>
@@ -664,7 +664,7 @@ Let model decide — expose web search and browser page fetch tools.</source>
     </message>
     <message>
       <source>CALLER HOTKEYS</source>
-      <translation>調用快捷鍵</translation>
+      <translation>呼叫快速鍵</translation>
     </message>
     <message>
       <source>CHAT MODEL</source>
@@ -680,7 +680,7 @@ Let model decide — expose web search and browser page fetch tools.</source>
     </message>
     <message>
       <source>Caller Hotkeys</source>
-      <translation>調用快捷鍵</translation>
+      <translation>呼叫快速鍵</translation>
     </message>
     <message>
       <source>Calling model</source>
@@ -704,7 +704,7 @@ Let model decide — expose web search and browser page fetch tools.</source>
     </message>
     <message>
       <source>Cartesia API key</source>
-      <translation>Cartesia API 密鑰</translation>
+      <translation>Cartesia API 金鑰</translation>
     </message>
     <message>
       <source>Cartesia Voice ID</source>
@@ -712,7 +712,7 @@ Let model decide — expose web search and browser page fetch tools.</source>
     </message>
     <message>
       <source>Cartesia key stored in OS keychain</source>
-      <translation>Cartesia 密鑰已儲存到系統鑰匙串</translation>
+      <translation>Cartesia 金鑰已儲存到系統鑰匙圈</translation>
     </message>
     <message>
       <source>Chat</source>
@@ -724,7 +724,7 @@ Let model decide — expose web search and browser page fetch tools.</source>
     </message>
     <message>
       <source>Chat model uses a subscription/OAuth login, not API-key billing. You may need to sign in again after restart. For fewer login issues, use an API-key provider such as OpenAI API.</source>
-      <translation>聊天模型使用訂閱/OAuth 登入，而不是 API 密鑰計費。重新啟動後你可能需要重新登入。想減少登入問題，請使用 OpenAI API 之類的 API 密鑰提供者。</translation>
+      <translation>聊天模型使用訂閱/OAuth 登入，而不是 API 金鑰計費。重新啟動後你可能需要重新登入。想減少登入問題，請使用 OpenAI API 之類的 API 金鑰提供者。</translation>
     </message>
     <message>
       <source>ChatGPT Plus/Pro subscription login</source>
@@ -732,7 +732,7 @@ Let model decide — expose web search and browser page fetch tools.</source>
     </message>
     <message>
       <source>ChatGPT Plus/Pro (OAuth subscription) cannot use live context tools here. Use On to attach context up front, or choose an API-key Chat model for Let model decide.</source>
-      <translation>ChatGPT Plus/Pro（OAuth 訂閱）在這裡無法使用即時上下文工具。請用「開啟」預先附加上下文，或為「讓模型決定」選擇 API 密鑰聊天模型。</translation>
+      <translation>ChatGPT Plus/Pro（OAuth 訂閱）在這裡無法使用即時上下文工具。請用「開啟」預先附加上下文，或為「讓模型決定」選擇 API 金鑰聊天模型。</translation>
     </message>
     <message>
       <source>Checking status...</source>
@@ -780,11 +780,11 @@ Let model decide — expose web search and browser page fetch tools.</source>
     </message>
     <message>
       <source>Choose which installed/addon tools this hotkey may use</source>
-      <translation>選取此快捷鍵可使用的已安裝/插件工具</translation>
+      <translation>選取此快速鍵可使用的已安裝/附加元件工具</translation>
     </message>
     <message>
       <source>Choose which installed/addon tools voice queries may use</source>
-      <translation>選取語音查詢可使用的已安裝/插件工具</translation>
+      <translation>選取語音查詢可使用的已安裝/附加元件工具</translation>
     </message>
     <message>
       <source>Choose which saved credential and model powers each purpose.</source>
@@ -800,7 +800,7 @@ Let model decide — expose web search and browser page fetch tools.</source>
     </message>
     <message>
       <source>Click to set...</source>
-      <translation>點擊設置...</translation>
+      <translation>點擊設定...</translation>
     </message>
     <message>
       <source>Close</source>
@@ -832,7 +832,7 @@ Let model decide — expose web search and browser page fetch tools.</source>
     </message>
     <message>
       <source>Installer process could not be started.</source>
-      <translation>無法啟動安裝程式程序。</translation>
+      <translation>無法啟動安裝程式。</translation>
     </message>
     <message>
       <source>Installer is running.</source>
@@ -844,7 +844,7 @@ Let model decide — expose web search and browser page fetch tools.</source>
     </message>
     <message>
       <source>Installer process failed.</source>
-      <translation>安裝程式程序失敗。</translation>
+      <translation>安裝程式失敗。</translation>
     </message>
     <message>
       <source>Installer cancelled.</source>
@@ -872,7 +872,7 @@ Let model decide — expose web search and browser page fetch tools.</source>
     </message>
     <message>
       <source>OpenAI API (API key billing)</source>
-      <translation>OpenAI API（API 密鑰計費）</translation>
+      <translation>OpenAI API（API 金鑰計費）</translation>
     </message>
     <message>
       <source>OpenAI API</source>
@@ -888,15 +888,15 @@ Cards, borders and buttons are shaded automatically from these four.</source>
     </message>
     <message>
       <source>Command output chars</source>
-      <translation>命令輸出字符數</translation>
+      <translation>命令輸出字元數</translation>
     </message>
     <message>
       <source>Communication</source>
-      <translation>通信</translation>
+      <translation>通訊</translation>
     </message>
     <message>
       <source>Communication Exchange</source>
-      <translation>通信交換</translation>
+      <translation>通訊交換</translation>
     </message>
     <message>
       <source>Communications</source>
@@ -1008,11 +1008,11 @@ Cards, borders and buttons are shaded automatically from these four.</source>
     </message>
     <message>
       <source>Create a scoped autonomous task. The selected folder is the future filesystem boundary for reads and writes.</source>
-      <translation>創建一個限定範圍的自主任務。所選檔案夾將作為之後讀寫操作的檔案系統邊界。</translation>
+      <translation>建立一個限定範圍的自主任務。所選資料夾將作為之後讀寫操作的檔案系統邊界。</translation>
     </message>
     <message>
       <source>Create files</source>
-      <translation>創建檔案</translation>
+      <translation>建立檔案</translation>
     </message>
     <message>
       <source>Current objective</source>
@@ -1032,7 +1032,7 @@ Cards, borders and buttons are shaded automatically from these four.</source>
     </message>
     <message>
       <source>Custom API key</source>
-      <translation>自訂 API 密鑰</translation>
+      <translation>自訂 API 金鑰</translation>
     </message>
     <message>
       <source>Custom Provider</source>
@@ -1044,7 +1044,7 @@ Cards, borders and buttons are shaded automatically from these four.</source>
     </message>
     <message>
       <source>Custom provider key stored in OS keychain</source>
-      <translation>自訂提供者密鑰已儲存在 OS 鑰匙圈中</translation>
+      <translation>自訂提供者金鑰已儲存在 OS 鑰匙圈中</translation>
     </message>
     <message>
       <source>DICTATION (HOLD TO TYPE)</source>
@@ -1068,11 +1068,11 @@ Cards, borders and buttons are shaded automatically from these four.</source>
     </message>
     <message>
       <source>Define agents and their exchange rules in the separate communication window.</source>
-      <translation>在單獨的通信窗口中定義代理及其交換規則。</translation>
+      <translation>在單獨的通訊視窗中定義代理及其交換規則。</translation>
     </message>
     <message>
       <source>Delete all API keys from the OS keychain and reset every setting to defaults</source>
-      <translation>從系統鑰匙串刪除所有 API 密鑰，並將所有設置重置為預設值</translation>
+      <translation>從系統鑰匙圈刪除所有 API 金鑰，並將所有設定重置為預設值</translation>
     </message>
     <message>
       <source>Delete fact</source>
@@ -1160,11 +1160,11 @@ Cards, borders and buttons are shaded automatically from these four.</source>
     </message>
     <message>
       <source>ElevenLabs API key</source>
-      <translation>ElevenLabs API 密鑰</translation>
+      <translation>ElevenLabs API 金鑰</translation>
     </message>
     <message>
       <source>ElevenLabs key stored in OS keychain</source>
-      <translation>ElevenLabs 密鑰已儲存到系統鑰匙串</translation>
+      <translation>ElevenLabs 金鑰已儲存到系統鑰匙圈</translation>
     </message>
     <message>
       <source>Enabled</source>
@@ -1204,7 +1204,7 @@ Cards, borders and buttons are shaded automatically from these four.</source>
     </message>
     <message>
       <source>Example: Add tray launch action mockup</source>
-      <translation>示例：添加託盤啟動操作原型</translation>
+      <translation>範例：新增系統匣啟動操作原型</translation>
     </message>
     <message>
       <source>Explicit handoff to </source>
@@ -1212,7 +1212,7 @@ Cards, borders and buttons are shaded automatically from these four.</source>
     </message>
     <message>
       <source>Facts the assistant remembers about you across sessions. Click a fact to edit it; changes save immediately.</source>
-      <translation>助手跨會話記住的事實。點擊事實即可編輯；更改會立即保存。</translation>
+      <translation>助手跨會話記住的事實。點擊事實即可編輯；更改會立即儲存。</translation>
     </message>
     <message>
       <source>Failed</source>
@@ -1244,7 +1244,7 @@ Cards, borders and buttons are shaded automatically from these four.</source>
     </message>
     <message>
       <source>Fill the provider, model, and fallback models from the app's current LLM settings.</source>
-      <translation>從程式當前的 LLM 設置填入提供商、模型和備用模型。</translation>
+      <translation>從程式當前的 LLM 設定填入提供商、模型和備用模型。</translation>
     </message>
     <message>
       <source>Final Report</source>
@@ -1260,7 +1260,7 @@ Cards, borders and buttons are shaded automatically from these four.</source>
     </message>
     <message>
       <source>Fine-grained PAT with Copilot Requests: Read-only. Stored in OS keychain.</source>
-      <translation>帶 Copilot Requests: Read-only 權限的細粒度 PAT。存入系統鑰匙串。</translation>
+      <translation>帶 Copilot Requests: Read-only 權限的細粒度 PAT。存入系統鑰匙圈。</translation>
     </message>
     <message>
       <source>Finished</source>
@@ -1268,7 +1268,7 @@ Cards, borders and buttons are shaded automatically from these four.</source>
     </message>
     <message>
       <source>Folder the agent is allowed to manipulate</source>
-      <translation>代理允許操作的檔案夾</translation>
+      <translation>代理允許操作的資料夾</translation>
     </message>
     <message>
       <source>French</source>
@@ -1370,11 +1370,11 @@ Let model decide — expose git status/diff and GitHub repo/issue tools.</source
     </message>
     <message>
       <source>Hold the key, speak, release to transcribe and ask. Context and tools below apply to voice queries, just like a caller hotkey.</source>
-      <translation>按住按鍵說話，鬆開後轉寫並提問。下面的上下文和工具設置會應用到語音查詢，就像調用快捷鍵一樣。</translation>
+      <translation>按住按鍵說話，鬆開後轉寫並提問。下面的上下文和工具設定會應用到語音查詢，就像呼叫快速鍵一樣。</translation>
     </message>
     <message>
       <source>Hold the key, speak, release — the transcript is typed straight into whatever text field has focus (no assistant). Leave the hotkey empty to disable.</source>
-      <translation>按住按鍵說話，鬆開後——轉寫文字會直接輸入到目前取得焦點的文字框中（不經過助手）。將快捷鍵留空即可停用。</translation>
+      <translation>按住按鍵說話，鬆開後——轉寫文字會直接輸入到目前取得焦點的文字框中（不經過助手）。將快速鍵留空即可停用。</translation>
     </message>
     <message>
       <source>Hold to dictate into focused field</source>
@@ -1390,15 +1390,15 @@ Let model decide — expose git status/diff and GitHub repo/issue tools.</source
     </message>
     <message>
       <source>Hotkey...</source>
-      <translation>快捷鍵...</translation>
+      <translation>快速鍵...</translation>
     </message>
     <message>
       <source>How long the text bubble stays on screen after the last word, in seconds.</source>
-      <translation>最後一個詞出現後，文本氣泡在屏幕上停留的秒數。</translation>
+      <translation>最後一個詞出現後，文字氣泡在螢幕上停留的秒數。</translation>
     </message>
     <message>
       <source>How the agent knows it is done: tests pass, files changed, PR opened, summary produced, etc.</source>
-      <translation>代理如何判斷任務已完成：測試通過、檔案已修改、PR 已創建、摘要已生成等。</translation>
+      <translation>代理如何判斷任務已完成：測試通過、檔案已修改、PR 已建立、摘要已生成等。</translation>
     </message>
     <message>
       <source>IMAGE MODEL</source>
@@ -1406,7 +1406,7 @@ Let model decide — expose git status/diff and GitHub repo/issue tools.</source
     </message>
     <message>
       <source>INSTALLED + PLUGIN TOOLS</source>
-      <translation>已安裝 + 插件工具</translation>
+      <translation>已安裝 + 附加元件工具</translation>
     </message>
     <message>
       <source>Icon size (px)</source>
@@ -1418,7 +1418,7 @@ Let model decide — expose git status/diff and GitHub repo/issue tools.</source
     </message>
     <message>
       <source>Image model uses a subscription/OAuth login, not API-key billing. You may need to sign in again after restart. For fewer login issues, use an API-key provider such as OpenAI API.</source>
-      <translation>影像模型使用訂閱/OAuth 登入，而不是 API 密鑰計費。重新啟動後你可能需要重新登入。想減少登入問題，請使用 OpenAI API 之類的 API 密鑰提供者。</translation>
+      <translation>影像模型使用訂閱/OAuth 登入，而不是 API 金鑰計費。重新啟動後你可能需要重新登入。想減少登入問題，請使用 OpenAI API 之類的 API 金鑰提供者。</translation>
     </message>
     <message>
       <source>Implementation</source>
@@ -1478,11 +1478,11 @@ Let model decide — expose git status/diff and GitHub repo/issue tools.</source
     </message>
     <message>
       <source>Keybinds</source>
-      <translation>快捷鍵</translation>
+      <translation>快速鍵</translation>
     </message>
     <message>
       <source>Keychain error: </source>
-      <translation>鑰匙串錯誤：</translation>
+      <translation>鑰匙圈錯誤：</translation>
     </message>
     <message>
       <source>Korean</source>
@@ -1494,7 +1494,7 @@ Let model decide — expose git status/diff and GitHub repo/issue tools.</source
     </message>
     <message>
       <source>Language used for the app's menus, dialogs, and controls.</source>
-      <translation>程式菜單、對話框和控制項使用的語言。</translation>
+      <translation>程式選單、對話框和控制項使用的語言。</translation>
     </message>
     <message>
       <source>Last chat</source>
@@ -1546,7 +1546,7 @@ Let model decide — expose git status/diff and GitHub repo/issue tools.</source
     </message>
     <message>
       <source>Live: </source>
-      <translation>實時：</translation>
+      <translation>即時：</translation>
     </message>
     <message>
       <source>Loading conversation...</source>
@@ -1590,7 +1590,7 @@ Let model decide — expose git status/diff and GitHub repo/issue tools.</source
     </message>
     <message>
       <source>MEMORY SETTINGS</source>
-      <translation>記憶設置</translation>
+      <translation>記憶設定</translation>
     </message>
     <message>
       <source>Memory Settings</source>
@@ -1602,7 +1602,7 @@ Let model decide — expose git status/diff and GitHub repo/issue tools.</source
     </message>
     <message>
       <source>Match user language</source>
-      <translation>匹配用戶語言</translation>
+      <translation>符合使用者語言</translation>
     </message>
     <message>
       <source>Max parallel agents</source>
@@ -1656,7 +1656,7 @@ Let model decide — expose a memory search tool during the answer.</source>
     </message>
     <message>
       <source>Message... (Enter to send, Shift+Enter for newline)</source>
-      <translation>輸入消息...（Enter 發送，Shift+Enter 換行）</translation>
+      <translation>輸入訊息...（Enter 發送，Shift+Enter 換行）</translation>
     </message>
     <message>
       <source>Model</source>
@@ -1696,11 +1696,11 @@ Let model decide — expose a memory search tool during the answer.</source>
     </message>
     <message>
       <source>Nested value chars</source>
-      <translation>嵌套值字符數</translation>
+      <translation>嵌套值字元數</translation>
     </message>
     <message>
       <source>Network</source>
-      <translation>網絡</translation>
+      <translation>網路</translation>
     </message>
     <message>
       <source>New</source>
@@ -1720,7 +1720,7 @@ Let model decide — expose a memory search tool during the answer.</source>
     </message>
     <message>
       <source>No addons loaded. Drop a folder with addon.toml into addons/.</source>
-      <translation>未載入插件。將包含 addon.toml 的檔案夾放入 addons/。</translation>
+      <translation>未載入附加元件。將包含 addon.toml 的資料夾放入 addons/。</translation>
     </message>
     <message>
       <source>No agent task runs yet.</source>
@@ -1745,8 +1745,8 @@ Press Ctrl+Q to ask something.</source>
     <message>
       <source>No facts stored yet.
 Say "remember that ...", "note that ...", or "keep in mind ..." to store a fact.</source>
-      <translation>還沒有保存事實。
-你可以說「remember that ...」、「note that ...」或「keep in mind ...」來保存事實。</translation>
+      <translation>還沒有儲存事實。
+你可以說「remember that ...」、「note that ...」或「keep in mind ...」來儲存事實。</translation>
     </message>
     <message>
       <source>No history yet.</source>
@@ -1806,7 +1806,7 @@ Say "remember that ...", "note that ...", or "keep in mind ..." to store a fact.
     </message>
     <message>
       <source>Not logged in</source>
-      <translation>未登錄</translation>
+      <translation>未登入</translation>
     </message>
     <message>
       <source>Nudge Agent</source>
@@ -1818,7 +1818,7 @@ Say "remember that ...", "note that ...", or "keep in mind ..." to store a fact.
     </message>
     <message>
       <source>OTHER HOTKEYS</source>
-      <translation>其他快捷鍵</translation>
+      <translation>其他快速鍵</translation>
     </message>
     <message>
       <source>Objective</source>
@@ -1830,7 +1830,7 @@ Say "remember that ...", "note that ...", or "keep in mind ..." to store a fact.
     </message>
     <message>
       <source>Off by default to avoid clutter. Explicit remember/note commands still save facts.</source>
-      <translation>預設關閉以避免雜亂。明確的 remember/note 命令仍會保存事實。</translation>
+      <translation>預設關閉以避免雜亂。明確的 remember/note 命令仍會儲存事實。</translation>
     </message>
     <message>
       <source>Ollama (local)</source>
@@ -1854,11 +1854,11 @@ Say "remember that ...", "note that ...", or "keep in mind ..." to store a fact.
     </message>
     <message>
       <source>Open Agents Communication Window</source>
-      <translation>打開代理通信窗口</translation>
+      <translation>開啟代理通訊視窗</translation>
     </message>
     <message>
       <source>Open Memory Folder</source>
-      <translation>打開記憶檔案夾</translation>
+      <translation>開啟記憶資料夾</translation>
     </message>
     <message>
       <source>Open Run Folder</source>
@@ -1874,23 +1874,23 @@ Say "remember that ...", "note that ...", or "keep in mind ..." to store a fact.
     </message>
     <message>
       <source>Open docs</source>
-      <translation>打開文件</translation>
+      <translation>開啟文件</translation>
     </message>
     <message>
       <source>Open docs / Browser/Web</source>
-      <translation>打開文件 / 瀏覽器網頁</translation>
+      <translation>開啟文件 / 瀏覽器網頁</translation>
     </message>
     <message>
       <source>Open docs:</source>
-      <translation>打開文件：</translation>
+      <translation>開啟文件：</translation>
     </message>
     <message>
       <source>Open docs: </source>
-      <translation>打開文件：</translation>
+      <translation>開啟文件：</translation>
     </message>
     <message>
       <source>Open documents</source>
-      <translation>打開文件</translation>
+      <translation>開啟文件</translation>
     </message>
     <message>
       <source>Open documents:
@@ -1912,7 +1912,7 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>Opening browser… waiting for callback</source>
-      <translation>正在打開瀏覽器…等待回調</translation>
+      <translation>正在開啟瀏覽器…等待回呼</translation>
     </message>
     <message>
       <source>Optional, comma-separated: *.py, ui/*.py</source>
@@ -1924,7 +1924,7 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>Other Hotkeys</source>
-      <translation>其他快捷鍵</translation>
+      <translation>其他快速鍵</translation>
     </message>
     <message>
       <source>PROVIDER</source>
@@ -1960,7 +1960,7 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>Paste result back</source>
-      <translation>將結果粘貼回去</translation>
+      <translation>將結果貼上回去</translation>
     </message>
     <message>
       <source>Patch only</source>
@@ -2124,7 +2124,7 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>Relevant files, APIs, user preferences, credentials policy, or anything the agent should know before it starts.</source>
-      <translation>相關檔案、API、用戶偏好、憑據策略，或代理開始前應知道的任何內容。</translation>
+      <translation>相關檔案、API、使用者偏好、憑據策略，或代理開始前應知道的任何內容。</translation>
     </message>
     <message>
       <source>Remove</source>
@@ -2152,7 +2152,7 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>Replace the current agents and communications with the defaults?</source>
-      <translation>用預設值替換當前代理和通信？</translation>
+      <translation>用預設值替換當前代理和通訊？</translation>
     </message>
     <message>
       <source>Report</source>
@@ -2176,7 +2176,7 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>Reset only the currently selected settings tab to defaults</source>
-      <translation>僅將當前設置標籤頁重置為預設值</translation>
+      <translation>僅將當前設定標籤頁重置為預設值</translation>
     </message>
     <message>
       <source>Reset to Default</source>
@@ -2256,7 +2256,7 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>Runner contract: resolve the scope folder first, then reject any file operation whose resolved path is outside that folder.</source>
-      <translation>運行器約定：先解析範圍檔案夾，然後拒絕任何解析後路徑位於該檔案夾之外的檔案操作。</translation>
+      <translation>運行器約定：先解析範圍資料夾，然後拒絕任何解析後路徑位於該資料夾之外的檔案操作。</translation>
     </message>
     <message>
       <source>Running...</source>
@@ -2292,15 +2292,15 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>Save failed</source>
-      <translation>保存失敗</translation>
+      <translation>儲存失敗</translation>
     </message>
     <message>
       <source>Save keyword filters</source>
-      <translation>保存關鍵詞過濾器</translation>
+      <translation>儲存關鍵詞過濾器</translation>
     </message>
     <message>
       <source>Save token</source>
-      <translation>保存令牌</translation>
+      <translation>儲存令牌</translation>
     </message>
     <message>
       <source>Scope Filters</source>
@@ -2321,7 +2321,7 @@ Let model decide — expose an open-document tool during the answer.</source>
 • Let model decide — expose a screenshot tool during the answer.</source>
       <translation>螢幕截圖：
 • 關閉 — 永不截圖。
-• 開啟 — 在按下快捷鍵時截圖，並隨查詢一起傳送。
+• 開啟 — 在按下快速鍵時截圖，並隨查詢一起傳送。
 • 讓模型決定 — 在回答期間提供截圖工具。</translation>
     </message>
     <message>
@@ -2350,7 +2350,7 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>Settings</source>
-      <translation>設置</translation>
+      <translation>設定</translation>
     </message>
     <message>
       <source>Shared Board</source>
@@ -2366,7 +2366,7 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>Sign in</source>
-      <translation>登錄</translation>
+      <translation>登入</translation>
     </message>
     <message>
       <source>Sign in opens GitHub in your browser and links this app to your account.</source>
@@ -2378,11 +2378,11 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>Sign in with GitHub</source>
-      <translation>使用 GitHub 登錄</translation>
+      <translation>使用 GitHub 登入</translation>
     </message>
     <message>
       <source>Sign out</source>
-      <translation>退出登錄</translation>
+      <translation>登出</translation>
     </message>
     <message>
       <source>Snip context:</source>
@@ -2390,11 +2390,11 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>Snip screen region</source>
-      <translation>截取屏幕區域</translation>
+      <translation>截取螢幕區域</translation>
     </message>
     <message>
       <source>Some API keys were not saved</source>
-      <translation>部分 API 密鑰未保存</translation>
+      <translation>部分 API 金鑰未儲存</translation>
     </message>
     <message>
       <source>Spanish</source>
@@ -2430,7 +2430,7 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>Starting GitHub device auth...</source>
-      <translation>正在啟動 GitHub 設備授權...</translation>
+      <translation>正在啟動 GitHub 裝置授權...</translation>
     </message>
     <message>
       <source>Starting...</source>
@@ -2450,11 +2450,11 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>Stored in OS keychain</source>
-      <translation>已存入系統鑰匙串</translation>
+      <translation>已存入系統鑰匙圈</translation>
     </message>
     <message>
       <source>Stored in OS keychain. Token format looks like a fine-grained GitHub PAT.</source>
-      <translation>已儲存到系統鑰匙串。令牌格式看起來像細粒度 GitHub PAT。</translation>
+      <translation>已儲存到系統鑰匙圈。令牌格式看起來像細粒度 GitHub PAT。</translation>
     </message>
     <message>
       <source>Stored, but </source>
@@ -2562,11 +2562,11 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>Text bubble color</source>
-      <translation>文本氣泡顏色</translation>
+      <translation>文字氣泡顏色</translation>
     </message>
     <message>
       <source>Text bubble display time (s)</source>
-      <translation>文本氣泡顯示時間（秒）</translation>
+      <translation>文字氣泡顯示時間（秒）</translation>
     </message>
     <message>
       <source>Text bubble hold speed (WPM)</source>
@@ -2574,7 +2574,7 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>Text bubble lines</source>
-      <translation>文本氣泡行數</translation>
+      <translation>文字氣泡行數</translation>
     </message>
     <message>
       <source>Text bubble font size (pt)</source>
@@ -2582,19 +2582,19 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>Text bubble speed (WPM)</source>
-      <translation>文本氣泡速度（詞/分鐘）</translation>
+      <translation>文字氣泡速度（詞/分鐘）</translation>
     </message>
     <message>
       <source>Text bubble text color</source>
-      <translation>文本顏色</translation>
+      <translation>文字顏色</translation>
     </message>
     <message>
       <source>Text bubble width (px)</source>
-      <translation>文本氣泡寬度（像素）</translation>
+      <translation>文字氣泡寬度（像素）</translation>
     </message>
     <message>
       <source>Text color</source>
-      <translation>文本顏色</translation>
+      <translation>文字顏色</translation>
     </message>
     <message>
       <source>Theme</source>
@@ -2602,7 +2602,7 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>These default to the context dropdowns on the hotkey - changing one here overrides the dropdown for that tool only. Automatic context (dropdowns set to On) is unaffected.</source>
-      <translation>這些工具預設跟隨該快捷鍵的上下文下拉設置。在這裡修改某一項時，只會覆蓋該工具本身。自動上下文（下拉框設為開啟）不受影響。</translation>
+      <translation>這些工具預設跟隨該快速鍵的上下文下拉設定。在這裡修改某一項時，只會覆蓋該工具本身。自動上下文（下拉框設為開啟）不受影響。</translation>
     </message>
     <message>
       <source>Thinking</source>
@@ -2630,11 +2630,11 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>Timed out waiting for GitHub login</source>
-      <translation>等待 GitHub 登錄超時</translation>
+      <translation>等待 GitHub 登入逾時</translation>
     </message>
     <message>
       <source>Timed out waiting for login</source>
-      <translation>等待登錄超時</translation>
+      <translation>等待登入逾時</translation>
     </message>
     <message>
       <source>Title</source>
@@ -2658,11 +2658,11 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>Tool document chars</source>
-      <translation>工具文件字符數</translation>
+      <translation>工具文件字元數</translation>
     </message>
     <message>
       <source>Tool keyword filters saved.</source>
-      <translation>工具關鍵詞過濾器已保存。</translation>
+      <translation>工具關鍵詞過濾器已儲存。</translation>
     </message>
     <message>
       <source>Tool list items</source>
@@ -2670,7 +2670,7 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>Tool text chars</source>
-      <translation>工具文本字符數</translation>
+      <translation>工具文字字元數</translation>
     </message>
     <message>
       <source>Tools</source>
@@ -2806,7 +2806,7 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>OpenWand keeps ChatGPT agent sessions and login state in an isolated OpenWand profile, so they do not appear in your personal Codex history. Sign-in opens its terminal and browser flow.</source>
-      <translation>OpenWand 會將 ChatGPT 代理程式工作階段和登入狀態保存在隔離的 OpenWand 設定檔中，因此它們不會出現在你的個人 Codex 歷史記錄中。登入會開啟其終端機和瀏覽器流程。</translation>
+      <translation>OpenWand 會將 ChatGPT 代理程式工作階段和登入狀態儲存在隔離的 OpenWand 設定檔中，因此它們不會出現在你的個人 Codex 歷史記錄中。登入會開啟其終端機和瀏覽器流程。</translation>
     </message>
     <message>
       <source>X Remove</source>
@@ -2818,7 +2818,7 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>Your settings were saved, but:</source>
-      <translation>你的設定已保存，但：</translation>
+      <translation>你的設定已儲存，但：</translation>
     </message>
     <message>
       <source>alias (optional)</source>
@@ -2858,7 +2858,7 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>capture_screen</source>
-      <translation>屏幕截圖</translation>
+      <translation>螢幕截圖</translation>
     </message>
     <message>
       <source>context was truncated to fit the limit</source>
@@ -2882,7 +2882,7 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>enter API key</source>
-      <translation>輸入 API 密鑰</translation>
+      <translation>輸入 API 金鑰</translation>
     </message>
     <message>
       <source>fallback</source>
@@ -2950,7 +2950,7 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>memory_search</source>
-      <translation>記憶搜索</translation>
+      <translation>記憶搜尋</translation>
     </message>
     <message>
       <source>minutes between consolidations</source>
@@ -2998,11 +2998,11 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>stored in OS keychain</source>
-      <translation>已儲存到系統鑰匙串</translation>
+      <translation>已儲存到系統鑰匙圈</translation>
     </message>
     <message>
       <source>stored in keychain</source>
-      <translation>已存入鑰匙串</translation>
+      <translation>已存入鑰匙圈</translation>
     </message>
     <message>
       <source>tokens before STM compression kicks in</source>
@@ -3014,11 +3014,11 @@ Let model decide — expose an open-document tool during the answer.</source>
     </message>
     <message>
       <source>web_search</source>
-      <translation>網頁搜索</translation>
+      <translation>網頁搜尋</translation>
     </message>
     <message>
       <source>workspace-write: scope folder only</source>
-      <translation>workspace-write：僅範圍檔案夾</translation>
+      <translation>workspace-write：僅範圍資料夾</translation>
     </message>
     <message>
       <source>xhigh</source>
@@ -3076,7 +3076,7 @@ Examples:
     </message>
     <message>
       <source>These folders are the only places the model can list or read files. Each keybind chooses whether local files are off, read-only, ask-before-write, or automatic.</source>
-      <translation>這些資料夾是模型唯一可以列出或讀取檔案的位置。每個快捷鍵都可以選擇本機檔案為關閉、唯讀、寫入前詢問或自動寫入。</translation>
+      <translation>這些資料夾是模型唯一可以列出或讀取檔案的位置。每個快速鍵都可以選擇本機檔案為關閉、唯讀、寫入前詢問或自動寫入。</translation>
     </message>
     <message>
       <source>Read only</source>
@@ -3222,7 +3222,7 @@ Continue?</source>
 取樣率：{sample_rate} Hz
 音量：{volume}
 
-在 Windows 上，如果測試 TTS 回報 phoneme/espeak 錯誤，Kokoro 可能還需要另外安裝 eSpeak NG。
+如果測試 TTS 回報音素/espeak 錯誤，Kokoro 可能還需要另外安裝 eSpeak NG（Windows：安裝 eSpeak NG；macOS：brew install espeak-ng；Linux：apt install espeak-ng）。
 
 繼續？</translation>
     </message>
@@ -3512,7 +3512,7 @@ Continue?</source>
 取樣率：{sample_rate} Hz
 音量：{volume}
 
-在 Windows 上，如果 Test TTS 回報音素/espeak 錯誤，Kokoro 可能還需要另外安裝 eSpeak NG。
+如果測試 TTS 回報音素/espeak 錯誤，Kokoro 可能還需要另外安裝 eSpeak NG（Windows：安裝 eSpeak NG；macOS：brew install espeak-ng；Linux：apt install espeak-ng）。
 
 繼續？</translation>
     </message>
@@ -3700,7 +3700,7 @@ Continue?</source>
     <message><source>This creates your local profile. Your name stays on this device and helps OpenWand make conversations feel a little more natural.</source><translation>這會建立你的本機個人資料。姓名只會保留在此裝置上，讓 OpenWand 的對話更自然。</translation></message>
     <message><source>Your name</source><translation>你的姓名</translation></message>
     <message><source>Choose your provider</source><translation>選擇你的供應商</translation></message>
-    <message><source>Choose a provider and model from the Settings options, and add a key now or later. Keys are saved in your operating system’s secure keychain, never in your profile file.</source><translation>從設定選項中選擇供應商和模型，並可現在或稍後加入金鑰。金鑰會保存在作業系統的安全鑰匙圈中，絕不寫入個人資料檔案。</translation></message>
+    <message><source>Choose a provider and model from the Settings options, and add a key now or later. Keys are saved in your operating system’s secure keychain, never in your profile file.</source><translation>從設定選項中選擇供應商和模型，並可現在或稍後加入金鑰。金鑰會儲存在作業系統的安全鑰匙圈中，絕不寫入個人資料檔案。</translation></message>
     <message><source>I’ll choose later</source><translation>稍後選擇</translation></message>
     <message><source>Model name</source><translation>模型名稱</translation></message>
     <message><source>Custom OpenAI-compatible endpoint URL, e.g. http://localhost:1234/v1</source><translation>自訂的 OpenAI 相容端點 URL，例如 http://localhost:1234/v1</translation></message>
@@ -3914,7 +3914,7 @@ Continue?</source>
     <message><source>Choose primary and fallback models for each purpose.</source><translation>為每種用途選擇主要與備援模型。</translation></message>
     <message><source>Voice &amp; audio</source><translation>語音與音訊</translation></message>
     <message><source>Playback, text to speech, transcription, and live conversation.</source><translation>播放、文字轉語音、語音轉寫與即時對話。</translation></message>
-    <message><source>Shortcuts</source><translation>快捷鍵</translation></message>
+    <message><source>Shortcuts</source><translation>快速鍵</translation></message>
     <message><source>Keyboard controls, caller actions, context, and tool access.</source><translation>鍵盤控制、呼叫操作、上下文與工具存取。</translation></message>
     <message><source>Prompts &amp; context</source><translation>提示詞與上下文</translation></message>
     <message><source>Instructions that shape how OpenWand responds.</source><translation>決定 OpenWand 如何回覆的指令。</translation></message>
@@ -4005,7 +4005,7 @@ Write automatically — apply edits without asking.</source><translation>本機�
     <message><source>Allow this task step?</source><translation>允許執行此工作步驟嗎？</translation></message>
     <message><source>Another file operation is still finishing</source><translation>另一個檔案作業仍在完成中</translation></message>
     <message><source>Check finished</source><translation>檢查完成</translation></message>
-    <message><source>Cloudflare Whisper — configure in Settings</source><translation>Cloudflare Whisper — 在設定中配置</translation></message>
+    <message><source>Cloudflare Whisper — configure in Settings</source><translation>Cloudflare Whisper — 在設定中設定</translation></message>
     <message><source>Collapse</source><translation>收合</translation></message>
     <message><source>Connecting to the isolated session…</source><translation>正在連線至隔離工作階段…</translation></message>
     <message><source>Contacting model</source><translation>正在聯絡模型</translation></message>
@@ -4374,7 +4374,7 @@ Let model decide — expose browser context tools. Public web search is controll
     </message>
     <message>
       <source>Short name shown for this caller hotkey in settings and tool access dialogs.</source>
-      <translation>此呼叫快捷鍵在設定和工具存取對話框中顯示的短名稱。</translation>
+      <translation>此呼叫快速鍵在設定和工具存取對話框中顯示的短名稱。</translation>
     </message>
     <message>
       <source>When enabled, OpenWand pastes the final answer into the focused app instead of only showing it.</source>
@@ -4434,7 +4434,7 @@ Let model decide — expose browser context tools. Public web search is controll
     </message>
     <message>
       <source>Glob patterns to block even inside allowed folders, such as secrets or private notes.</source>
-      <translation>即使位於允許的資料夾內也要封鎖的 glob 模式，例如密鑰或私人筆記。</translation>
+      <translation>即使位於允許的資料夾內也要封鎖的 glob 模式，例如金鑰或私人筆記。</translation>
     </message>
     <message>
       <source>How often OpenWand compresses recent conversation into longer-term memory.</source>
@@ -4486,7 +4486,7 @@ Let model decide — expose browser context tools. Public web search is controll
     </message>
     <message>
       <source>Hotkeys</source>
-      <translation>快捷鍵</translation>
+      <translation>快速鍵</translation>
     </message>
     <message>
       <source>Privacy redaction</source>
@@ -4538,11 +4538,11 @@ Let model decide — expose browser context tools. Public web search is controll
     </message>
     <message>
       <source>LLM route configured: {route}.</source>
-      <translation>LLM 路由已配置：{route}。</translation>
+      <translation>LLM 路由已設定：{route}。</translation>
     </message>
     <message>
       <source>LLM route incomplete: {route}.</source>
-      <translation>LLM 路由未完整配置：{route}。</translation>
+      <translation>LLM 路由未完整設定：{route}。</translation>
     </message>
     <message>
       <source>TTS is off.</source>
@@ -4550,19 +4550,19 @@ Let model decide — expose browser context tools. Public web search is controll
     </message>
     <message>
       <source>TTS provider configured: {provider}.</source>
-      <translation>TTS 提供者已配置：{provider}。</translation>
+      <translation>TTS 提供者已設定：{provider}。</translation>
     </message>
     <message>
       <source>STT model configured: {model}.</source>
-      <translation>STT 模型已配置：{model}。</translation>
+      <translation>STT 模型已設定：{model}。</translation>
     </message>
     <message>
       <source>STT is not configured; voice and dictation can stay off.</source>
-      <translation>STT 未配置；語音和聽寫可以保持關閉。</translation>
+      <translation>STT 未設定；語音和聽寫可以保持關閉。</translation>
     </message>
     <message>
       <source>{count} hotkeys configured.</source>
-      <translation>已配置 {count} 個快捷鍵。</translation>
+      <translation>已設定 {count} 個快速鍵。</translation>
     </message>
     <message>
       <source>Privacy redaction is on.</source>
@@ -4634,7 +4634,7 @@ Let model decide — expose browser context tools. Public web search is controll
     </message>
     <message>
       <source>Recommendation: check the LLM provider, model, API key, or fallback settings.</source>
-      <translation>建議：檢查 LLM 提供者、模型、API 密鑰或備用設定。</translation>
+      <translation>建議：檢查 LLM 提供者、模型、API 金鑰或備用設定。</translation>
     </message>
     <message>
       <source>Recommendation: restart OpenWand and try the setup check again.</source>
@@ -4646,7 +4646,7 @@ Let model decide — expose browser context tools. Public web search is controll
     </message>
     <message>
       <source>Recommendation: check the TTS provider, voice, and API key in Settings.</source>
-      <translation>建議：在設定中檢查 TTS 提供者、聲音和 API 密鑰。</translation>
+      <translation>建議：在設定中檢查 TTS 提供者、聲音和 API 金鑰。</translation>
     </message>
     <message>
       <source>Recommendation: allow Accessibility/Input Monitoring permissions for OpenWand.</source>
@@ -4910,7 +4910,7 @@ Let model decide — expose browser context tools. Public web search is controll
     </message>
     <message>
       <source>Hold the voice hotkey while you speak, then release. Hold for at least half a second and speak clearly; very short or silent taps are skipped.</source>
-      <translation>按住語音快捷鍵說話，說完後放開。請至少按住半秒並清晰發音；過短或無聲的按鍵會被忽略。</translation>
+      <translation>按住語音快速鍵說話，說完後放開。請至少按住半秒並清晰發音；過短或無聲的按鍵會被忽略。</translation>
     </message>
     <message>
       <source>First use downloads the model (about 150 MB for base) and needs internet once. Use the button below to download it ahead of time.</source>
@@ -4934,7 +4934,7 @@ Let model decide — expose browser context tools. Public web search is controll
     </message>
     <message>
       <source>All API keys were removed from the OS keychain, you were signed out of all OAuth logins, and every setting was reset to defaults.</source>
-      <translation>已從作業系統密鑰鏈中刪除所有 API 金鑰，已登出所有 OAuth 登入，並將所有設定重設為預設值。</translation>
+      <translation>已從作業系統金鑰鏈中刪除所有 API 金鑰，已登出所有 OAuth 登入，並將所有設定重設為預設值。</translation>
     </message>
     <message>
       <source>Any server with an OpenAI-style /audio/speech endpoint that can return PCM (self-hosted Kokoro/LocalAI, Groq, …).</source>
@@ -5180,11 +5180,11 @@ Let model decide — expose browser context tools. Public web search is controll
     </message>
     <message>
       <source>These keys could not be written to the OS keychain and were NOT stored:</source>
-      <translation>以下金鑰無法寫入作業系統密鑰鏈，未被儲存：</translation>
+      <translation>以下金鑰無法寫入作業系統金鑰鏈，未被儲存：</translation>
     </message>
     <message>
       <source>This build does not include a GitHub OAuth app client ID yet.</source>
-      <translation>此版本尚未包含 GitHub OAuth 應用程式的用戶端 ID。</translation>
+      <translation>此版本尚未包含 GitHub OAuth 應用程式的使用者端 ID。</translation>
     </message>
     <message>
       <source>Two or more bindings share the same key.
@@ -5290,17 +5290,17 @@ Continue?</source>
 取樣率：{sample_rate} Hz
 音量：{volume}
 
-在 Windows 上，如果 Test TTS 回報音素/espeak 錯誤，Kokoro 可能還需要單獨安裝 eSpeak NG。
+如果測試 TTS 回報音素/espeak 錯誤，Kokoro 可能還需要另外安裝 eSpeak NG（Windows：安裝 eSpeak NG；macOS：brew install espeak-ng；Linux：apt install espeak-ng）。
 
 是否繼續？</translation>
     </message>
     <message>
       <source>You may need to remove them manually (e.g. from your system credential store). See the log for details.</source>
-      <translation>你可能需要手動刪除它們（例如從系統憑證存放區中）。詳情請查看日誌。</translation>
+      <translation>你可能需要手動刪除它們（例如從系統憑證存放區中）。詳情請查看記錄檔。</translation>
     </message>
     <message>
       <source>Your other settings were still saved. See the log for details, then try saving the affected keys again.</source>
-      <translation>你的其他設定仍已儲存。詳情請查看日誌，然後重新嘗試儲存受影響的金鑰。</translation>
+      <translation>你的其他設定仍已儲存。詳情請查看記錄檔，然後重新嘗試儲存受影響的金鑰。</translation>
     </message>
     <message>
       <source>custom endpoint API key</source>
@@ -5404,7 +5404,7 @@ Continue?</source>
     </message>
     <message>
       <source>never offered to the model for this hotkey.</source>
-      <translation>對於此快捷鍵，絕不提供給模型。</translation>
+      <translation>對於此快速鍵，絕不提供給模型。</translation>
     </message>
     <message>
       <source>offered to the model; the model decides whether to call it.</source>
@@ -5444,7 +5444,7 @@ Continue?</source>
     </message>
     <message>
       <source>Global hotkeys did not start. Click the OpenWand icon to summon it.</source>
-      <translation>全域快捷鍵未能啟動。點擊 OpenWand 圖示來喚出它。</translation>
+      <translation>全域快速鍵未能啟動。點擊 OpenWand 圖示來喚出它。</translation>
     </message>
     <message>
       <source>No selected text or clipboard text to add.</source>
@@ -5544,7 +5544,7 @@ Continue?</source>
     </message>
     <message>
       <source>Recommendation: choose a different hotkey in Settings or close the app currently using it.</source>
-      <translation>建議：在設定中選擇其他快捷鍵，或關閉目前正在使用它的應用程式。</translation>
+      <translation>建議：在設定中選擇其他快速鍵，或關閉目前正在使用它的應用程式。</translation>
     </message>
     <message>
       <source>Recommendation: grant screenshot/screen-recording permission, then rerun Setup Check.</source>
@@ -5934,7 +5934,7 @@ Continue?</source>
     <message><source>Permanently remove OpenWand, its data, and OpenWand-owned local AI models from this computer.</source><translation>從此電腦永久移除 OpenWand、其資料以及 OpenWand 專用的本機 AI 模型。</translation></message>
     <message><source>Uninstall OpenWand</source><translation>解除安裝 OpenWand</translation></message>
     <message><source>Could not start uninstaller</source><translation>無法啟動解除安裝程式</translation></message>
-    <message><source>Another OpenWand process is still running. Close OpenWand, then run Uninstall OpenWand.bat again.</source><translation>另一個 OpenWand 程序仍在執行。請關閉 OpenWand，然後再次執行 Uninstall OpenWand.bat。</translation></message>
+    <message><source>Another OpenWand process is still running. Close OpenWand, then run Uninstall OpenWand.bat again.</source><translation>另一個 OpenWand 處理程序仍在執行。請關閉 OpenWand，然後再次執行 Uninstall OpenWand.bat。</translation></message>
     <message><source>Could not build a safe uninstall plan: {error}</source><translation>無法建立安全的解除安裝計畫：{error}</translation></message>
     <message><source>source checkout</source><translation>原始碼簽出目錄</translation></message>
     <message><source>release installation</source><translation>發行版安裝目錄</translation></message>
@@ -6162,7 +6162,7 @@ Shared uv/pip caches and unrelated Hugging Face models will not be removed.</sou
     <message><source>A conversation already uses that title.</source><translation>已有對話使用該標題。</translation></message>
     <message><source>A profile named {profile} already exists.</source><translation>名為 {profile} 的設定檔已存在。</translation></message>
     <message><source>Action keys must be one printable character.</source><translation>動作按鍵必須是單一可列印字元。</translation></message>
-    <message><source>Action keys must be unique within each intent shortcut.</source><translation>每個意圖快捷鍵中的動作按鍵必須唯一。</translation></message>
+    <message><source>Action keys must be unique within each intent shortcut.</source><translation>每個意圖快速鍵中的動作按鍵必須唯一。</translation></message>
     <message><source>Action prompt data is invalid.</source><translation>動作提示資料無效。</translation></message>
     <message><source>Add a GitHub Copilot connection below, paste its token, then connect, test, or clear it here.</source><translation>在下方新增 GitHub Copilot 連線並貼上權杖，然後在此連線、測試或清除。</translation></message>
     <message><source>Conversation title cannot be empty.</source><translation>對話標題不能為空白。</translation></message>
@@ -6180,11 +6180,11 @@ Shared uv/pip caches and unrelated Hugging Face models will not be removed.</sou
     <message><source>Enter a valid HTTP(S) custom endpoint URL.</source><translation>請輸入有效的 HTTP(S) 自訂端點 URL。</translation></message>
     <message><source>Enter a valid profile name before finishing setup.</source><translation>完成設定前，請輸入有效的設定檔名稱。</translation></message>
     <message><source>Every action choice needs a key, label, and prompt.</source><translation>每個動作選項都需要按鍵、標籤和提示。</translation></message>
-    <message><source>Every intent shortcut needs a name.</source><translation>每個意圖快捷鍵都需要名稱。</translation></message>
+    <message><source>Every intent shortcut needs a name.</source><translation>每個意圖快速鍵都需要名稱。</translation></message>
     <message><source>Finish the open task first</source><translation>請先完成目前的工作</translation></message>
-    <message><source>Intent shortcut names cannot contain control characters.</source><translation>意圖快捷鍵名稱不能包含控制字元。</translation></message>
-    <message><source>Intent shortcut names must be unique.</source><translation>意圖快捷鍵名稱必須唯一。</translation></message>
-    <message><source>Invalid intent shortcut</source><translation>無效的意圖快捷鍵</translation></message>
+    <message><source>Intent shortcut names cannot contain control characters.</source><translation>意圖快速鍵名稱不能包含控制字元。</translation></message>
+    <message><source>Intent shortcut names must be unique.</source><translation>意圖快速鍵名稱必須唯一。</translation></message>
+    <message><source>Invalid intent shortcut</source><translation>無效的意圖快速鍵</translation></message>
     <message><source>No readable current-application context was found.</source><translation>找不到可讀取的目前應用程式內容。</translation></message>
     <message><source>Profile</source><translation>設定檔</translation></message>
     <message><source>Profile settings could not be saved: {error}</source><translation>無法儲存設定檔設定：{error}</translation></message>
@@ -6598,7 +6598,7 @@ This cannot be undone. Imported ChatGPT and Claude source files will not be dele
     <message><source>OpenWand rewrite returned nothing</source><translation>OpenWand 重寫沒有回傳任何內容</translation></message>
     <message><source>The model returned no replacement text.</source><translation>該模型沒有返回替換文字。</translation></message>
     <message><source>message action</source><translation>訊息動作</translation></message>
-    <message><source>OpenWand Addons (*.openwand *.wisp *.zip)</source><translation>OpenWand 插件 (*.openwand *.wisp *.zip)</translation></message>
+    <message><source>OpenWand Addons (*.openwand *.wisp *.zip)</source><translation>OpenWand 附加元件 (*.openwand *.wisp *.zip)</translation></message>
     <message><source>Type your prompt</source><translation>輸入您的提示</translation></message>
     <message><source>OAuth logins</source><translation>OAuth 登入</translation></message>
     <message><source>ChatGPT OAuth</source><translation>ChatGPT OAuth</translation></message>
@@ -6610,7 +6610,7 @@ This cannot be undone. Imported ChatGPT and Claude source files will not be dele
     <message><source>Enter any OpenAI-compatible API address.</source><translation>輸入任意 OpenAI 相容 API 位址。</translation></message>
     <message><source>Custom address</source><translation>自訂位址</translation></message>
     <message><source>Endpoint</source><translation>端點</translation></message>
-    <message><source>This will permanently:&#10;• DELETE every API key from your OS keychain (Groq, OpenAI, Anthropic, Google, DeepSeek, OpenRouter, Mistral, xAI, Together, Cerebras, Z.AI, NVIDIA, SambaNova, GitHub Models, Hugging Face, Chutes, Vercel, Fireworks, Cohere, AI21, Nebius, Cartesia, ElevenLabs, Copilot, custom)&#10;• ERASE all saved settings (models, hotkeys, prompts, theme, callers, and everything else in your .env)&#10;• SIGN YOU OUT of all OAuth logins (ChatGPT, GitHub)&#10;&#10;You will need to re-enter your API keys, sign in again, and reconfigure the app afterwards.&#10;&#10;Continue?</source><translation>這將永久執行以下操作：&#10;• 從作業系統鑰匙串刪除所有 API 金鑰（Groq、OpenAI、Anthropic、Google、DeepSeek、OpenRouter、Mistral、xAI、Together、Cerebras、Z.AI、NVIDIA、SambaNova、GitHub Models、Hugging Face、Chutes、Vercel、Fireworks、Cohere、AI21、Nebius、Cartesia、ElevenLabs、Copilot、自訂）&#10;• 清除所有已儲存的設定（模型、快速鍵、提示詞、主題、呼叫項目以及 .env 中的所有其他內容）&#10;• 登出所有 OAuth 登入（ChatGPT、GitHub）&#10;&#10;之後，你需要重新輸入 API 金鑰、再次登入並重新設定應用程式。&#10;&#10;要繼續嗎？</translation></message>
+    <message><source>This will permanently:&#10;• DELETE every API key from your OS keychain (Groq, OpenAI, Anthropic, Google, DeepSeek, OpenRouter, Mistral, xAI, Together, Cerebras, Z.AI, NVIDIA, SambaNova, GitHub Models, Hugging Face, Chutes, Vercel, Fireworks, Cohere, AI21, Nebius, Cartesia, ElevenLabs, Copilot, custom)&#10;• ERASE all saved settings (models, hotkeys, prompts, theme, callers, and everything else in your .env)&#10;• SIGN YOU OUT of all OAuth logins (ChatGPT, GitHub)&#10;&#10;You will need to re-enter your API keys, sign in again, and reconfigure the app afterwards.&#10;&#10;Continue?</source><translation>這將永久執行以下操作：&#10;• 從作業系統鑰匙圈刪除所有 API 金鑰（Groq、OpenAI、Anthropic、Google、DeepSeek、OpenRouter、Mistral、xAI、Together、Cerebras、Z.AI、NVIDIA、SambaNova、GitHub Models、Hugging Face、Chutes、Vercel、Fireworks、Cohere、AI21、Nebius、Cartesia、ElevenLabs、Copilot、自訂）&#10;• 清除所有已儲存的設定（模型、快速鍵、提示詞、主題、呼叫項目以及 .env 中的所有其他內容）&#10;• 登出所有 OAuth 登入（ChatGPT、GitHub）&#10;&#10;之後，你需要重新輸入 API 金鑰、再次登入並重新設定應用程式。&#10;&#10;要繼續嗎？</translation></message>
     <message><source>Testing...</source><translation>正在測試...</translation></message>
     <message><source>Downloading voice model files...</source><translation>正在下載語音模型檔案...</translation></message>
     <message><source>Primary</source><translation>主要</translation></message>
@@ -6816,6 +6816,91 @@ OpenWand 將關閉以完成重設。之後重新開啟即可從全新狀態開�
 {path}</translation></message>
     <message><source>OpenWand screen guide</source><translation>OpenWand 螢幕引導</translation></message>
     <message><source>Cancel screen guide</source><translation>取消螢幕引導</translation></message>
+    <message><source>Skip this step</source><translation>略過此步驟</translation></message>
+    <message><source>Show all steps</source><translation>顯示所有步驟</translation></message>
+    <message><source>Next step</source><translation>下一步</translation></message>
+    <message><source>Replan</source><translation>重新規劃</translation></message>
+    <message><source>Ask AI for a new plan from the screen as it is now</source><translation>請 AI 根據目前的畫面重新規劃</translation></message>
+    <message><source>Asking AI for a new plan…</source><translation>正在請 AI 重新規劃…</translation></message>
+    <message><source>AI couldn’t make a new plan.</source><translation>AI 無法重新規劃。</translation></message>
+    <message><source>OpenWand uses the same sign-in and settings as your Codex CLI, so ChatGPT agent conversations can also appear in your Codex history. Sign-in opens a terminal and your browser.</source><translation>OpenWand 使用與 Codex CLI 相同的登入和設定，所以 ChatGPT 代理的對話也可能出現在你的 Codex 歷史紀錄中。登入會開啟終端機和瀏覽器。</translation></message>
+    <message><source>OpenWand uses the same sign-in and settings as your Claude Code, so Claude Agent conversations can also appear in your Claude Code history. Sign-in opens a terminal and your browser.</source><translation>OpenWand 使用與 Claude Code 相同的登入和設定，所以 Claude 代理的對話也可能出現在你的 Claude Code 歷史紀錄中。登入會開啟終端機和瀏覽器。</translation></message>
+    <message><source>e.g. {example}</source><translation>例如 {example}</translation></message>
+    <message><source>e.g. llama3  (model pulled locally)</source><translation>例如 llama3（已在本機下載的模型）</translation></message>
+    <message><source>GitHub Models retired; choose another provider</source><translation>GitHub Models 已停用，請選擇其他提供者</translation></message>
+    <message><source>model name for your custom endpoint</source><translation>你的自訂端點使用的模型名稱</translation></message>
+    <message><source>Low setup</source><translation>簡易設定</translation></message>
+    <message><source>Use ChatGPT OAuth for every model route, with minimal context and no API keys.</source><translation>所有模型路由都使用 ChatGPT OAuth，只附帶最少的上下文，不需要 API 金鑰。</translation></message>
+    <message><source>this hotkey</source><translation>此快速鍵</translation></message>
+    <message><source>Search the web and read the top results.</source><translation>搜尋網路並讀取排在前面的結果。</translation></message>
+    <message><source>Read a web page from its address.</source><translation>依網址讀取網頁。</translation></message>
+    <message><source>Show step-by-step help in an app you have open.</source><translation>在你開啟的應用程式中逐步指引。</translation></message>
+    <message><source>Checking the active application target...</source><translation>正在檢查目前的目標應用程式...</translation></message>
+    <message><source>Reading a bounded snapshot from the application API...</source><translation>正在透過應用程式 API 讀取有限範圍的快照...</translation></message>
+    <message><source>Drafting the exact typed application change...</source><translation>正在草擬具體的應用程式變更...</translation></message>
+    <message><source>Validating the plan and target boundary...</source><translation>正在驗證計畫和目標範圍...</translation></message>
+    <message><source>Building the exact approval preview...</source><translation>正在產生待核准的預覽...</translation></message>
+    <message><source>Rechecking the target and applying the approved change...</source><translation>正在重新檢查目標並套用已核准的變更...</translation></message>
+    <message><source>Verifying the application result...</source><translation>正在驗證應用程式中的結果...</translation></message>
+    <message><source>Approved application change applied and verified.</source><translation>已套用並驗證核准的應用程式變更。</translation></message>
+    <message><source>Application change cancelled; nothing was changed.</source><translation>已取消應用程式變更；未做任何變更。</translation></message>
+    <message><source>The model is still drafting this application change; this may take a few more seconds.</source><translation>模型仍在草擬這項應用程式變更，可能還需要幾秒鐘。</translation></message>
+    <message><source>The application action failed; no unverified result was accepted.</source><translation>應用程式操作失敗；未接受任何未經驗證的結果。</translation></message>
+    <message><source>Calc is still starting its private action connection; OpenWand is waiting without taking focus.</source><translation>Calc 仍在啟動它的私有操作連線；OpenWand 正在等待，不會搶走焦點。</translation></message>
+    <message><source>The selected Calc range could not be read.</source><translation>無法讀取所選的 Calc 範圍。</translation></message>
+    <message><source>The model did not return the required code planning tool.</source><translation>模型沒有傳回所需的程式碼規劃工具。</translation></message>
+    <message><source>Reading the active saved {app} file and exact selected range...</source><translation>正在讀取目前已儲存的 {app} 檔案和所選的確切範圍...</translation></message>
+    <message><source>This {app} tab must be saved before OpenWand can change it safely.</source><translation>必須先儲存這個 {app} 分頁，OpenWand 才能安全地變更它。</translation></message>
+    <message><source>{app} action applied and verified.</source><translation>已套用並驗證 {app} 操作。</translation></message>
+    <message><source>{label} completed.</source><translation>{label} 已完成。</translation></message>
+    <message><source>Language</source><translation>語言</translation></message>
+    <message><source>Read reply aloud</source><translation>朗讀回覆</translation></message>
+    <message><source>Use the configured TTS voice to read the reply to your next prompt.</source><translation>使用已設定的 TTS 語音朗讀你下一次提問的回覆。</translation></message>
+    <message><source>Read aloud</source><translation>朗讀</translation></message>
+    <message><source>Enter a language code</source><translation>輸入語言代碼</translation></message>
+    <message><source>Custom language code</source><translation>自訂語言代碼</translation></message>
+    <message><source>This app action is not available in the current OpenWand build.</source><translation>目前版本的 OpenWand 不支援此應用程式操作。</translation></message>
+    <message><source>OpenWand could not reach this live VS Code editor through its private API bridge.</source><translation>OpenWand 無法透過私有 API 橋接連到這個正在執行的 VS Code 編輯器。</translation></message>
+    <message><source>Recommendation: Reopen VS Code through OpenWand control, keep the caret in that tab, and try again.</source><translation>建議：透過 OpenWand 控制重新開啟 VS Code，將游標留在該分頁中，然後再試一次。</translation></message>
+    <message><source>OpenWand could not verify the selected app action. Nothing was changed.</source><translation>OpenWand 無法驗證所選的應用程式操作。未做任何變更。</translation></message>
+    <message><source>OpenWand couldn't read any selected spreadsheet cells. Select a non-empty range and try again.</source><translation>OpenWand 讀取不到任何已選取的試算表儲存格。請選取非空白的範圍後再試一次。</translation></message>
+    <message><source>OpenWand could not verify the selected action file. Nothing ran.</source><translation>OpenWand 無法驗證所選的操作檔案。未執行任何內容。</translation></message>
+    <message><source>OpenWand couldn't build a safe code plan because the required tool was not returned.</source><translation>模型沒有傳回所需的工具，OpenWand 無法產生安全的程式碼計畫。</translation></message>
+    <message><source>Warming up speech model - the first transcription is slower...</source><translation>正在預熱語音模型，第一次轉寫會比較慢...</translation></message>
+    <message><source>The virtual workspace started, but its window could not be shown.</source><translation>虛擬工作區已啟動，但無法顯示它的視窗。</translation></message>
+    <message><source>The action finished, but OpenWand could not paste its output.</source><translation>操作已完成，但 OpenWand 無法貼上它的輸出。</translation></message>
+    <message><source>OpenWand installed its Calc action connection, but this LibreOffice process was already running before that one-time integration update. Reopen LibreOffice once to load it. After that, Calc and OpenWand can be opened in either order.</source><translation>OpenWand 已安裝 Calc 操作連線，但這個 LibreOffice 處理程序在那次一次性整合更新之前就已在執行。請重新開啟 LibreOffice 一次以載入它。之後，Calc 和 OpenWand 可以依任意順序開啟。</translation></message>
+    <message><source>{label} cancelled. Nothing ran.</source><translation>已取消 {label}。未執行任何內容。</translation></message>
+    <message><source>OpenWand couldn't read the selected Calc cells: {error}</source><translation>OpenWand 無法讀取所選的 Calc 儲存格：{error}</translation></message>
+    <message><source>OpenWand couldn't prepare the {app} action: {error}</source><translation>OpenWand 無法準備 {app} 操作：{error}</translation></message>
+    <message><source>{app} change cancelled. Nothing was changed.</source><translation>已取消 {app} 的變更。未做任何變更。</translation></message>
+    <message><source>{app} action cancelled. Nothing was changed.</source><translation>已取消 {app} 操作。未做任何變更。</translation></message>
+    <message><source>OpenWand couldn't read the active {app} document. Return to {app}, select some text, and try again.</source><translation>OpenWand 無法讀取目前的 {app} 文件。請回到 {app}，選取一些文字後再試一次。</translation></message>
+    <message><source>OpenWand couldn't read the active {app} slide text. Select the relevant slide text and try again.</source><translation>OpenWand 無法讀取目前 {app} 投影片的文字。請選取相關的投影片文字後再試一次。</translation></message>
+    <message><source>OpenWand couldn't read the selected {app} cells. Return to {app}, select the range, and try again.</source><translation>OpenWand 無法讀取所選的 {app} 儲存格。請回到 {app}，選取範圍後再試一次。</translation></message>
+    <message><source>Could not install addon: {error}</source><translation>無法安裝附加元件：{error}</translation></message>
+    <message><source>OpenWand couldn't apply the {app} action: {error}</source><translation>OpenWand 無法套用 {app} 操作：{error}</translation></message>
+    <message><source>OpenWand couldn't run {label}: {error}</source><translation>OpenWand 無法執行 {label}：{error}</translation></message>
+    <message><source>{app} fix failed: {error}</source><translation>{app} 修正失敗：{error}</translation></message>
+    <message><source>AI’s reply</source><translation>AI 的回覆</translation></message>
+    <message><source>AI updated the plan</source><translation>AI 更新了計畫</translation></message>
+    <message><source>Steps</source><translation>步驟</translation></message>
+    <message><source>Close the AI’s reply</source><translation>關閉 AI 的回覆</translation></message>
+    <message><source>Open in chat</source><translation>在聊天中查看</translation></message>
+    <message><source>Drag to resize</source><translation>拖曳以調整大小</translation></message>
+    <message><source>new</source><translation>新</translation></message>
+    <message><source>New steps from step {number}</source><translation>第 {number} 步起是新步驟</translation></message>
+    <message><source>A new plan</source><translation>新的計畫</translation></message>
+    <message><source>Hide steps</source><translation>收合步驟</translation></message>
+    <message><source>Show steps</source><translation>顯示步驟</translation></message>
+    <message><source>Screen guide: couldn’t find step {number}, “{instruction}”. Please update the steps.</source><translation>螢幕引導：找不到第 {number} 步「{instruction}」。請更新步驟。</translation></message>
+    <message><source>Screen guide: please make a new plan from the screen as it is now.</source><translation>螢幕引導：請根據目前的畫面重新規劃。</translation></message>
+    <message><source>Skip</source><translation>略過</translation></message>
+    <message><source>End</source><translation>結束</translation></message>
+    <message><source>Asking AI in {seconds} s</source><translation>{seconds} 秒後詢問 AI</translation></message>
+    <message><source>Asking AI…</source><translation>正在詢問 AI…</translation></message>
+    <message><source>Press Retry to ask AI again.</source><translation>按「重試」再詢問 AI。</translation></message>
+    <message><source>Another window may be covering it.</source><translation>可能有其他視窗遮住了它。</translation></message>
     <message><source>Looking for the next step…</source><translation>正在尋找下一步…</translation></message>
     <message><source>OpenWand couldn’t read this window.</source><translation>OpenWand 無法讀取此視窗。</translation></message>
     <message><source>Windows couldn’t read text in this window.</source><translation>Windows 無法讀取此視窗中的文字。</translation></message>
@@ -6833,17 +6918,22 @@ OpenWand 將關閉以完成重設。之後重新開啟即可從全新狀態開�
     <message><source>OpenWand wants to guide you in this app</source><translation>OpenWand 想在此應用程式中引導你</translation></message>
     <message><source>See your {app} window while the guide is open</source><translation>在引導開啟期間檢視你的 {app} 視窗</translation></message>
     <message><source>See this app's window while the guide is open</source><translation>在引導開啟期間檢視此應用程式的視窗</translation></message>
-    <message><source>OpenWand reads the window's text on this computer to find each button, and you do every click. If it can't find a button, it may send that text (never the picture) to your AI model.</source><translation>OpenWand 在這台電腦上讀取視窗中的文字來找到每個按鈕，每次點擊都由你完成。如果找不到某個按鈕，它可能會把這些文字（絕不包括畫面）傳送給你的 AI 模型。</translation></message>
+    <message><source>OpenWand reads the window's text on this computer to find each button, and you do every click. If it can't find a button, it sends that text (never the picture) to your AI model in this chat, and it stays in the chat's history.</source><translation>OpenWand 會在這部電腦上讀取視窗的文字來找每個按鈕，每一下都由你自己點。找不到按鈕時，它會在這個聊天裡把那些文字（絕不包括畫面）送給你的 AI 模型，這些文字會留在聊天紀錄中。</translation></message>
     <message><source>Don't allow</source><translation>不允許</translation></message>
     <message><source>Allow this time</source><translation>本次允許</translation></message>
     <message><source>Always allow</source><translation>一律允許</translation></message>
     <message><source>Ask before a screen guide sees an app window</source><translation>在螢幕引導檢視應用程式視窗前詢問</translation></message>
-    <message><source>Before a screen guide starts, ask to see that app's window. OpenWand reads the window's text on this computer and may send that text, never the picture, to your AI model. Choosing Always allow in that prompt turns this off.</source><translation>螢幕引導開始前，先請求檢視該應用程式視窗的權限。OpenWand 在這台電腦上讀取視窗中的文字，並可能把這些文字（絕不包括畫面）傳送給你的 AI 模型。在該提示中選擇「一律允許」會關閉此選項。</translation></message>
+    <message><source>Before a screen guide starts, ask to see that app's window. OpenWand reads the window's text on this computer and may send that text, never the picture, to your AI model. Choosing Always allow in that prompt stops asking for that app only. To be asked about every app again, turn this off, save, and turn it back on.</source><translation>螢幕引導開始前，先請求檢視該應用程式視窗的權限。OpenWand 在這台電腦上讀取視窗中的文字，並可能把這些文字（絕不包括畫面）傳送給你的 AI 模型。在該提示中選擇「一律允許」只會對該應用程式停止詢問。若要重新對所有應用程式詢問，請關閉此選項、儲存，然後再開啟。</translation></message>
     <message><source>Paused. Go back to {app} to continue.</source><translation>已暫停。返回 {app} 以繼續。</translation></message>
     <message><source>Click the {app} window or its taskbar button to start.</source><translation>點選 {app} 視窗或它在工作列上的按鈕即可開始。</translation></message>
     <message><source>Click this app's window or its taskbar button to start.</source><translation>點選此應用程式的視窗或它在工作列上的按鈕即可開始。</translation></message>
     <message><source>the app</source><translation>該應用程式</translation></message>
     <message><source>Previous image</source><translation>上一張圖片</translation></message>
     <message><source>Next image</source><translation>下一張圖片</translation></message>
+    <message><source>Choose the language for Kokoro speech. Select Custom / enter manually to enter another language code. Use a voice that matches the selected language.</source><translation>選擇 Kokoro 語音的語言。選擇「自訂 / 手動輸入」可輸入其他語言代碼。請使用與所選語言相符的語音。</translation></message>
+    <message><source>Built-in Kokoro voice name, such as af_heart (English), zf_xiaobei or zm_yunxi (Mandarin).</source><translation>Kokoro 內建語音名稱，例如 af_heart（英語）、zf_xiaobei 或 zm_yunxi（普通話）。</translation></message>
+    <message><source>English (American)</source><translation>英語（美式）</translation></message>
+    <message><source>English (British)</source><translation>英語（英式）</translation></message>
+    <message><source>Portuguese (Brazilian)</source><translation>葡萄牙語（巴西）</translation></message>
   </context>
 </TS>

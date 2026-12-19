@@ -5,6 +5,8 @@ GPT-5-family / reasoning models reject any non-default sampling value with an
 route must recognise that and drop the parameter (falling back to the model
 default) instead of failing the whole request.
 """
+import pytest
+
 from core.llm_clients.client import (
     _apply_max_output,
     _apply_sampling,
@@ -196,3 +198,50 @@ def test_stream_openai_compat_plain_self_heals(monkeypatch):
     assert out == "hi"
     assert "temperature" in calls[0]       # first attempt sent it
     assert "temperature" not in calls[1]   # retry dropped it
+
+
+@pytest.mark.parametrize("macos_safe_mode", [False, True])
+def test_gemini_requests_carry_the_reasoning_effort(monkeypatch, macos_safe_mode):
+    """Gemini thinks at its default depth, slowly, unless the request names an effort.
+
+    macOS safe mode sends the request another way, without the SDK: it must carry the effort too.
+    """
+    from contextlib import contextmanager
+    from types import SimpleNamespace as NS
+
+    import config
+    import core.llm_clients.client as client
+
+    sent = []
+
+    @contextmanager
+    def _stream():
+        delta = NS(content="hi", tool_calls=None)
+        yield iter([NS(choices=[NS(delta=delta, finish_reason="stop")], usage=None)])
+
+    class _Completions:
+        def create(self, **kwargs):
+            sent.append(dict(kwargs))
+            return _stream()
+
+    def _without_sdk(_provider, kwargs):
+        sent.append(dict(kwargs))
+        return "hi"
+
+    wire = NS(chat=NS(completions=_Completions()))
+    monkeypatch.setattr(client, "_use_macos_openai_compat_non_streaming", lambda _provider: macos_safe_mode)
+    monkeypatch.setattr(client, "_openai_compat_stdlib_completion_text", _without_sdk)
+    monkeypatch.setattr(config, "CHAT_REASONING_EFFORT", "low", raising=False)
+
+    def sent_effort(provider, effort):
+        sent.clear()
+        list(client._stream_openai_compat(
+            "hi", None, "test-reasoning-model", wire, provider=provider, reasoning_effort=effort,
+        ))
+        return sent[0].get("reasoning_effort")
+
+    assert sent_effort("google", "none") == "none"
+    assert sent_effort("google", None) == "low"  # the configured chat effort
+    assert sent_effort("google", "xhigh") == "high"  # Gemini's highest
+    assert sent_effort("google", "bogus") is None
+    assert sent_effort("groq", "low") is None  # other compatible providers are unchanged

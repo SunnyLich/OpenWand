@@ -183,6 +183,18 @@ def isolated_default_profile(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _flows_run_off_windows(monkeypatch):
+    """Run supervisor flows as if off Windows unless a test switches to Windows itself.
+
+    On Windows the screen guide tool is offered on every turn, which would add it to
+    the allowed tools that tests compare. The screen guide tests switch to Windows.
+    """
+    flows = sys.modules.get("runtime.supervisor.flows")
+    if flows is not None:
+        monkeypatch.setattr(flows, "sys", type("Linux", (), {"platform": "linux"}))
+
+
+@pytest.fixture(autouse=True)
 def _stable_app_language_for_tests():
     """Start and finish each test with English UI strings."""
     _set_test_app_language()

@@ -21,6 +21,7 @@ from core.actions.runner import (
     ActionRuntimeProviderRegistry,
     PlannedToolCall,
 )
+from core.privacy_gateway import PrivacyReviewCanceled
 
 
 @dataclass(frozen=True)
@@ -159,6 +160,30 @@ def test_runner_cancel_never_executes() -> None:
     assert outcome.status == "cancelled"
     assert provider.executions == 0
     assert len(provider.snapshots) == 1
+
+
+def test_runner_reports_a_request_the_user_stopped_as_cancelled() -> None:
+    provider = FakeProvider()
+    stages: list[str] = []
+
+    def stopped(**_kwargs: Any) -> PlannedToolCall:
+        raise PrivacyReviewCanceled("Privacy review canceled.")
+
+    runner = ActionRunner(
+        ActionRuntimeProviderRegistry((provider,)),
+        planner=stopped,
+        approver=lambda _preview: True,
+        progress_sink=lambda update: stages.append(update.stage),
+    )
+    with pytest.raises(PrivacyReviewCanceled):
+        runner.run(
+            context={"app": "fake_app"},
+            user_prompt="change it",
+            capability_type="fake.change@1",
+            planning_tool_name="fake_plan_change",
+        )
+    assert stages == ["targeting", "reading", "planning", "cancelled"]
+    assert provider.executions == 0
 
 
 def test_runner_revalidates_fresh_snapshot_before_execute() -> None:

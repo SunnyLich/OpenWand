@@ -161,7 +161,7 @@ def test_optional_installer_uses_exact_known_compatible_package_specs(monkeypatc
     assert optional_deps.KOKORO_PACKAGE == "kokoro==0.9.4"
     assert optional_deps.SOUNDFILE_PACKAGE == "soundfile==0.14.0"
     assert optional_deps.KOKORO_TRANSFORMERS_PACKAGE == "transformers==5.13.1"
-    assert optional_deps.KOKORO_MISAKI_PACKAGE == "misaki[en]==0.9.4"
+    assert optional_deps.KOKORO_MISAKI_PACKAGE == "misaki[en,zh]==0.9.4"
     assert optional_deps.KOKORO_LOGURU_PACKAGE == "loguru==0.7.3"
     assert optional_deps.stt_install_packages() == list(
         optional_deps._optional_contract_lock_packages("release", "stt")  # type: ignore[attr-defined]

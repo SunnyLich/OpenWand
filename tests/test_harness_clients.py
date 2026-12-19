@@ -957,3 +957,127 @@ def test_claude_harness_preserves_multiple_image_blocks(monkeypatch, tmp_path):
     result = _run_mock_coroutine(_run_async("Draw two", session_id="", cwd=tmp_path, on_event=events.append, approval_callback=None))
     assert len(result.attachments) == 2
     assert [event.attachment for event in events if event.kind == "image"] == list(result.attachments)
+
+
+def test_claude_harness_offers_the_screen_guide_as_an_in_process_tool(monkeypatch, tmp_path):
+    """Claude Agent gets OpenWand's screen guide and waits for the user's start decision."""
+    import asyncio
+    import json
+    from types import SimpleNamespace
+
+    from core import screen_guide
+
+    seen: dict = {}
+    tools: dict = {}
+
+    def tool(name, description, schema):
+        def wrap(handler):
+            tools[name] = (description, schema, handler)
+            return name
+        return wrap
+
+    async def query(**kwargs):
+        seen["options"] = kwargs["options"]
+        yield type("ResultMessage", (), {"is_error": False, "result": "Done.", "session_id": "guide-session"})()
+
+    monkeypatch.setitem(sys.modules, "claude_agent_sdk", SimpleNamespace(
+        ClaudeAgentOptions=lambda **kwargs: SimpleNamespace(**kwargs), query=query, tool=tool,
+        create_sdk_mcp_server=lambda name, tools: {"name": name, "tools": list(tools)},
+    ))
+    monkeypatch.setitem(sys.modules, "claude_agent_sdk.types", SimpleNamespace(
+        PermissionResultAllow=lambda **kwargs: kwargs, PermissionResultDeny=lambda **kwargs: kwargs,
+    ))
+    requests: list[dict] = []
+
+    def answer(request):
+        requests.append(request)
+        return {"status": screen_guide.STARTED}
+
+    _run_mock_coroutine(_run_async(
+        "Show me where to click", session_id="", cwd=tmp_path, on_event=None,
+        approval_callback=None, screen_guide_callback=answer,
+    ))
+
+    options = seen["options"]
+    assert options.mcp_servers == {"openwand": {"name": "openwand", "tools": [screen_guide.TOOL_NAME]}}
+    assert "mcp__openwand__show_screen_guide" in options.allowed_tools
+
+    async def direct(fn, *args):
+        return fn(*args)
+
+    monkeypatch.setattr(asyncio, "to_thread", direct)
+    _description, schema, handler = tools[screen_guide.TOOL_NAME]
+    assert schema["required"] == ["steps"]
+    steps = [{"instruction": "Click File", "labels": ["File"]}]
+    reply = _run_mock_coroutine(handler({"steps": steps}))
+    assert requests == [{"action": screen_guide.TOOL_NAME, "steps": steps}]
+    assert json.loads(reply["content"][0]["text"])["status"] == screen_guide.STARTED
+
+    invalid = _run_mock_coroutine(handler({"steps": []}))
+    assert invalid["is_error"] is True
+    assert len(requests) == 1
+
+
+def test_claude_harness_without_a_guide_target_has_no_openwand_tools(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    seen: dict = {}
+
+    async def query(**kwargs):
+        seen["options"] = kwargs["options"]
+        yield type("ResultMessage", (), {"is_error": False, "result": "Done.", "session_id": "plain-session"})()
+
+    monkeypatch.setitem(sys.modules, "claude_agent_sdk", SimpleNamespace(
+        ClaudeAgentOptions=lambda **kwargs: SimpleNamespace(**kwargs), query=query,
+    ))
+    monkeypatch.setitem(sys.modules, "claude_agent_sdk.types", SimpleNamespace(
+        PermissionResultAllow=lambda **kwargs: kwargs, PermissionResultDeny=lambda **kwargs: kwargs,
+    ))
+    _run_mock_coroutine(_run_async("Hi", session_id="", cwd=tmp_path, on_event=None, approval_callback=None))
+
+    assert not hasattr(seen["options"], "mcp_servers")
+    assert seen["options"].allowed_tools == ["Read", "Glob", "Grep"]
+
+
+def test_codex_runs_the_screen_guide_as_a_dynamic_tool():
+    import json
+
+    from core import screen_guide
+
+    events: list[HarnessEvent] = []
+    client = _bare_codex_client(events)
+    requests: list[dict] = []
+    client.screen_guide_callback = lambda request: requests.append(request) or {"status": screen_guide.STARTED}
+    steps = [{"instruction": "Click File", "labels": ["檔案", "File"]}]
+
+    client._handle_server_request("call-1", "item/tool/call", {
+        "tool": screen_guide.TOOL_NAME, "arguments": json.dumps({"app": "paintdotnet", "steps": steps}),
+    })
+
+    assert requests == [{"action": screen_guide.TOOL_NAME, "steps": steps, "app": "paintdotnet"}]
+    reply = client.sent[-1]
+    assert reply["id"] == "call-1" and reply["result"]["success"] is True
+    assert json.loads(reply["result"]["contentItems"][0]["text"])["status"] == screen_guide.STARTED
+
+
+def test_codex_dynamic_tool_without_a_guide_this_turn_is_declined():
+    import json
+
+    events: list[HarnessEvent] = []
+    client = _bare_codex_client(events)
+    client.screen_guide_callback = None
+
+    client._handle_server_request("call-2", "item/tool/call", {"tool": "show_screen_guide", "arguments": {}})
+
+    reply = client.sent[-1]["result"]
+    assert reply["success"] is False
+    assert json.loads(reply["contentItems"][0]["text"])["status"] == "unavailable"
+
+
+def test_codex_dynamic_tool_spec_lists_the_open_programs():
+    spec = codex._screen_guide_dynamic_tools(["paintdotnet", "Discord"])[0]
+
+    assert spec["name"] == "show_screen_guide"
+    assert spec["inputSchema"]["additionalProperties"] is False
+    # Sorted by name, so the tool text stays the same when the user switches windows.
+    assert spec["inputSchema"]["properties"]["app"]["enum"] == ["Discord", "paintdotnet"]

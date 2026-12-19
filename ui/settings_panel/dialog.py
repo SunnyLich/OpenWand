@@ -509,6 +509,58 @@ _MODEL_ROUTE_ROW_MIME = "application/x-openwand-model-route-row"
 _SECRET_MASK_PLACEHOLDER = "●" * 16
 
 
+class _KokoroLanguagePicker(QWidget):
+    """Store Kokoro codes while presenting language names and a custom editor."""
+
+    valueChanged = Signal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+        self.combo = _NoScrollCombo()
+        for label, code in (
+            ("English (American)", "a"),
+            ("English (British)", "b"),
+            ("Chinese (Mandarin)", "z"),
+            ("Japanese", "j"),
+            ("Spanish", "e"),
+            ("French", "f"),
+            ("Hindi", "h"),
+            ("Italian", "i"),
+            ("Portuguese (Brazilian)", "p"),
+        ):
+            self.combo.addItem(f"{t(label)} ({code})", code)
+        self.combo.addItem(t(_CUSTOM_MODEL_LABEL), _CUSTOM_MODEL_SENTINEL)
+        self.custom_edit = QLineEdit()
+        self.custom_edit.setPlaceholderText(t("Enter a language code"))
+        self.custom_edit.setAccessibleName(t("Custom language code"))
+        self.custom_edit.hide()
+        layout.addWidget(self.combo)
+        layout.addWidget(self.custom_edit)
+        self.combo.currentIndexChanged.connect(self._selection_changed)
+        self.custom_edit.textChanged.connect(lambda _text: self.valueChanged.emit())
+
+    def _selection_changed(self, _index: int) -> None:
+        self.custom_edit.setVisible(self.combo.currentData() == _CUSTOM_MODEL_SENTINEL)
+        self.valueChanged.emit()
+
+    def text(self) -> str:
+        if self.combo.currentData() == _CUSTOM_MODEL_SENTINEL:
+            return self.custom_edit.text().strip()
+        return str(self.combo.currentData() or "")
+
+    def setText(self, value: str) -> None:
+        code = str(value or "").strip()
+        index = self.combo.findData(code)
+        if index >= 0 and code != _CUSTOM_MODEL_SENTINEL:
+            self.combo.setCurrentIndex(index)
+        else:
+            self.custom_edit.setText(code)
+            self.combo.setCurrentIndex(self.combo.findData(_CUSTOM_MODEL_SENTINEL))
+
+
 class _FolderListEditor(QWidget):
     """A path list backed by the operating system's native folder chooser."""
 
@@ -1207,6 +1259,9 @@ class SettingsDialog(QDialog):
                     continue
                 label.setFixedWidth(170)
                 label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
+                if isinstance(label, QLabel):
+                    # Long names (and most translations) wrap instead of being cut off.
+                    label.setWordWrap(True)
 
         headers = [
             label
@@ -1716,7 +1771,10 @@ class SettingsDialog(QDialog):
             color: {on_accent}; background: {primary_fill};
             border-color: {primary_fill}; font-weight: 600;
         }}
-        QPushButton[primary="true"]:hover {{ background: {primary_hover}; }}
+        QPushButton[primary="true"]:enabled:hover {{ background: {primary_hover}; }}
+        QPushButton[primary="true"]:disabled {{
+            color: {disabled}; background: {well}; border-color: {well};
+        }}
         QFrame#card {{
             background: transparent; border: none; border-radius: 0px;
         }}
@@ -1859,6 +1917,7 @@ class SettingsDialog(QDialog):
         sidebar = QFrame()
         sidebar.setObjectName("settingsSidebar")
         sidebar.setFixedWidth(200)
+        self._settings_sidebar = sidebar
         sidebar_layout = QVBoxLayout(sidebar)
         sidebar_layout.setContentsMargins(22, 20, 16, 16)
         sidebar_layout.setSpacing(0)
@@ -1985,6 +2044,7 @@ class SettingsDialog(QDialog):
             item = QListWidgetItem(t(title))
             item.setSizeHint(QSize(0, _SETTINGS_NAV_ITEM_HEIGHT))
             nav.addItem(item)
+        self._fit_settings_sidebar(setup_btn)
         nav.currentRowChanged.connect(tabs.setCurrentIndex)
         nav.setCurrentRow(0)
         self._on_settings_tab_changed(0)
@@ -2027,6 +2087,15 @@ class SettingsDialog(QDialog):
         # unselected items without their stylesheet padding until the next theme
         # change, making the sidebar rows appear compressed on first open.
         self._apply_dialog_theme()
+
+    def _fit_settings_sidebar(self, setup_button: QPushButton) -> None:
+        """Widen the sidebar when a translation's page names or setup button need it."""
+        nav = getattr(self, "_settings_nav", None)
+        sidebar = getattr(self, "_settings_sidebar", None)
+        if nav is None or sidebar is None:
+            return
+        titles = [nav.item(row).text() for row in range(nav.count())]
+        sidebar.setFixedWidth(_settings_sidebar_width(titles, setup_button.sizeHint().width()))
 
     def _build_profiles_menu(self, parent: QWidget) -> QMenu:
         """Build profiles menu."""
@@ -2813,7 +2882,7 @@ class SettingsDialog(QDialog):
         for widget in widgets:
             if widget.property("_openwand_dirty_connected"):
                 continue
-            if isinstance(widget, _FolderListEditor):
+            if isinstance(widget, (_FolderListEditor, _KokoroLanguagePicker)):
                 widget.valueChanged.connect(self._schedule_dirty_refresh)
             elif isinstance(widget, QLineEdit):
                 widget.textChanged.connect(lambda _text="", self=self: self._schedule_dirty_refresh())
@@ -4326,7 +4395,7 @@ class SettingsDialog(QDialog):
         combo.setPlaceholderText(
             t("Finding installed Ollama models…") if provider == "ollama" else ""
         )
-        edit.setPlaceholderText(_model_hint(provider) if provider else "model name")
+        edit.setPlaceholderText(_model_hint(provider) if provider else t("model name"))
         completer = QCompleter(models, edit)
         completer.setFilterMode(Qt.MatchFlag.MatchContains)
         completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
@@ -5193,10 +5262,9 @@ class SettingsDialog(QDialog):
         gsv_rate_tip = "Playback sample rate OpenWand should use. The adapter resamples GPT-SoVITS output to this rate."
         self._fields["KOKORO_VOICE"] = QLineEdit()
         self._fields["KOKORO_VOICE"].setPlaceholderText("af_heart")
-        kokoro_voice_tip = "Built-in Kokoro voice name, such as af_heart, af_bella, af_sky, am_adam, or am_michael."
-        self._fields["KOKORO_LANG_CODE"] = QLineEdit()
-        self._fields["KOKORO_LANG_CODE"].setPlaceholderText("a")
-        kokoro_lang_tip = "Kokoro language code. Use a for American English, b for British English, e for Spanish, f for French."
+        kokoro_voice_tip = "Built-in Kokoro voice name, such as af_heart (English), zf_xiaobei or zm_yunxi (Mandarin)."
+        self._fields["KOKORO_LANG_CODE"] = _KokoroLanguagePicker()
+        kokoro_lang_tip = "Choose the language for Kokoro speech. Select Custom / enter manually to enter another language code. Use a voice that matches the selected language."
         kokoro_device = _NoScrollCombo()
         for label, value in _local_speech_device_options():
             kokoro_device.addItem(label, value)
@@ -5360,7 +5428,7 @@ class SettingsDialog(QDialog):
         ))
         kf.addRow(QLabel(), self._kokoro_assets_btn)
         kf.addRow(_tooltip_label("Voice", kokoro_voice_tip), self._fields["KOKORO_VOICE"])
-        kf.addRow(_tooltip_label("Language code", kokoro_lang_tip), self._fields["KOKORO_LANG_CODE"])
+        kf.addRow(_tooltip_label("Language", kokoro_lang_tip), self._fields["KOKORO_LANG_CODE"])
         kf.addRow(_tooltip_label("Device", kokoro_device_tip), self._fields["KOKORO_DEVICE"])
         kf.addRow(_tooltip_label("Speed", kokoro_speed_tip), self._fields["KOKORO_SPEED"])
         kf.addRow(_tooltip_label("Sample rate (Hz)", kokoro_rate_tip), self._fields["KOKORO_SAMPLE_RATE"])
@@ -7665,6 +7733,7 @@ class SettingsDialog(QDialog):
         action_layout.setContentsMargins(0, 0, 0, 0)
         action_layout.setSpacing(2)
         action_title = QLabel(t(title))
+        action_title.setWordWrap(True)
         action_description = QLabel(t(description))
         action_description.setWordWrap(True)
         for label in (action_title, action_description):
@@ -8567,6 +8636,9 @@ class SettingsDialog(QDialog):
                 title_label.setText(
                     t("ChatGPT login") if selected == "codex" else t("Claude Agent login")
                 )
+            desc_label = getattr(self, "_harness_auth_desc_lbl", None)
+            if isinstance(desc_label, QLabel) and selected in _HARNESS_LOGIN_DESCRIPTIONS:
+                desc_label.setText(t(_HARNESS_LOGIN_DESCRIPTIONS[selected]))
             if (
                 selected in {"codex", "claude"}
                 and hasattr(self, "_status_result_timer")
@@ -8592,11 +8664,8 @@ class SettingsDialog(QDialog):
         self._harness_auth_title_lbl.setObjectName("settingsHarnessLoginTitle")
         self._harness_auth_title_lbl.setStyleSheet("font-weight: 600;")
         harness_auth_layout.addWidget(self._harness_auth_title_lbl)
-        harness_auth_layout.addWidget(_desc_label(
-            "",
-            "OpenWand keeps ChatGPT agent sessions and login state in an isolated OpenWand profile, "
-            "so they do not appear in your personal Codex history. Sign-in opens its terminal and browser flow.",
-        ))
+        self._harness_auth_desc_lbl = _desc_label("", _HARNESS_LOGIN_DESCRIPTIONS["codex"])
+        harness_auth_layout.addWidget(self._harness_auth_desc_lbl)
         self._harness_auth_status_lbl = QLabel()
         self._harness_auth_status_lbl.setObjectName("settingsHarnessLoginStatus")
         self._harness_auth_status_lbl.setWordWrap(True)
@@ -8895,7 +8964,8 @@ class SettingsDialog(QDialog):
                 "Screen guide permission",
                 "Before a screen guide starts, ask to see that app's window. OpenWand reads the "
                 "window's text on this computer and may send that text, never the picture, to your "
-                "AI model. Choosing Always allow in that prompt turns this off.",
+                "AI model. Choosing Always allow in that prompt stops asking for that app only. "
+                "To be asked about every app again, turn this off, save, and turn it back on.",
             )
             screen_guide_help.setProperty("privacyHelpKey", "screen-guide-permission")
             self._fields["SCREEN_GUIDE_WARNING"].setToolTip(screen_guide_help.toolTip())
@@ -11594,6 +11664,15 @@ class SettingsDialog(QDialog):
         kokoro_voice = _get(self._fields["KOKORO_VOICE"]).strip()
         kokoro_lang_code = _get(self._fields["KOKORO_LANG_CODE"]).strip()
         kokoro_device = _get(self._fields["KOKORO_DEVICE"]).strip()
+        if provider == "kokoro":
+            from core import optional_deps
+            self._start_async_test(
+                "tts_test", self._tts_test_status_lbl,
+                lambda: optional_deps.kokoro_test_connection_subprocess(
+                    kokoro_voice, kokoro_lang_code, kokoro_device,
+                ),
+            )
+            return
         self._start_async_test(
             "tts_test",
             self._tts_test_status_lbl,
@@ -12287,7 +12366,7 @@ class SettingsDialog(QDialog):
                 "PRIVACY_HIDE_SECRETS", "PRIVACY_HIDE_CONTACT_DETAILS",
                 "PRIVACY_HIDE_FINANCIAL_DETAILS", "PRIVACY_HIDE_GOVERNMENT_IDS",
                 "PRIVACY_HIDE_URLS", "PROMPT_INJECTION_PROTECTION", "PROMPT_INJECTION_WARN",
-                "SCREEN_GUIDE_WARNING",
+                "SCREEN_GUIDE_WARNING", "SCREEN_GUIDE_ALLOWED_APPS",
                 "ICON_AUTO_HIDE", "DOLL_AUTO_HIDE", "START_ON_LOGIN",
                 "CHAT_OPEN_ON_PROMPT", "CHAT_OPEN_ON_PROMPT_HIDE_BUBBLE",
                 "CONTEXT_DEFAULTS_FIRST_PROMPT_ONLY",
@@ -12770,6 +12849,10 @@ class SettingsDialog(QDialog):
         screen_guide_warning = self._fields.get("SCREEN_GUIDE_WARNING")
         if isinstance(screen_guide_warning, QCheckBox):
             vals["SCREEN_GUIDE_WARNING"] = str(screen_guide_warning.isChecked())
+            if not screen_guide_warning.isChecked():
+                # Nothing is asked while this is off; turning it back on starts afresh,
+                # with no app remembered from an earlier "Always allow".
+                vals["SCREEN_GUIDE_ALLOWED_APPS"] = ""
         custom_connections = [
             {
                 "id": str(row.get("connection_id") or "legacy"),
@@ -13259,9 +13342,35 @@ _PROVIDER_LABELS: dict[str, str] = {
 }
 
 
+# What each agent's sign-in really shares: OpenWand runs the user's own CLI
+# with its default profile (Codex only moves when OPENWAND_CODEX_HOME is set).
+_HARNESS_LOGIN_DESCRIPTIONS = {
+    "codex": (
+        "OpenWand uses the same sign-in and settings as your Codex CLI, so ChatGPT agent "
+        "conversations can also appear in your Codex history. Sign-in opens a terminal and your browser."
+    ),
+    "claude": (
+        "OpenWand uses the same sign-in and settings as your Claude Code, so Claude Agent "
+        "conversations can also appear in your Claude Code history. Sign-in opens a terminal and your browser."
+    ),
+}
+
+
+def _settings_sidebar_width(page_titles: list[str], button_width: int) -> int:
+    """Width that fits the longest translated page name and the setup button."""
+    metrics = QFontMetrics(_settings_font(14, semibold=True))
+    # 22/16 px sidebar margins, 11/25 px row gutters (dirty marker), 4 px slack.
+    widest_page = max((metrics.horizontalAdvance(title) for title in page_titles), default=0) + 11 + 25 + 4
+    return max(200, min(280, max(widest_page, button_width) + 22 + 16))
+
+
 def _model_hint(provider: str) -> str:
-    """Handle model hint for UI settings panel dialog."""
-    return _MODEL_HINTS.get(provider.lower(), "model name")
+    """Return the translated placeholder hint for a provider's model field."""
+    hint = _MODEL_HINTS.get(str(provider or "").lower(), "model name")
+    # "e.g. <model id>": only the words are translated, never the model id.
+    if hint.startswith("e.g. ") and "  (" not in hint:
+        return t("e.g. {example}").format(example=hint[len("e.g. "):])
+    return t(hint)
 
 
 def _refresh_model_combo(combo: QComboBox, provider: str) -> None:
@@ -13291,7 +13400,7 @@ def _sep(visible: bool = False) -> QFrame:
 
 def _set(widget, value: str):
     """Set *value* on a combo/line/text-edit widget, honoring custom-value rules."""
-    if isinstance(widget, _FolderListEditor):
+    if isinstance(widget, (_FolderListEditor, _KokoroLanguagePicker)):
         widget.setText(value)
     elif isinstance(widget, QComboBox):
         if value == "auto" and widget.property("legacy_auto_means_on"):
@@ -13327,7 +13436,7 @@ def _set(widget, value: str):
 
 def _get(widget) -> str:
     """Return the current text/data value of a combo/line/text-edit widget."""
-    if isinstance(widget, _FolderListEditor):
+    if isinstance(widget, (_FolderListEditor, _KokoroLanguagePicker)):
         return widget.text()
     if isinstance(widget, QComboBox):
         data = widget.currentData()

@@ -38,6 +38,7 @@ _WS_EX_TRANSPARENT = 0x00000020
 # What a covered part of the app looks like to the text reader: one flat colour, so no text.
 _BLANK_BGRA = b"\x80\x80\x80\xff"
 _SM_SWAPBUTTON = 23
+_SW_RESTORE = 9
 _VK_LBUTTON = 0x01
 _VK_RBUTTON = 0x02
 _SHELL_CLASSES = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
@@ -165,17 +166,19 @@ def window_title(hwnd: int) -> str:
     return " ".join(buffer.value.split())
 
 
-def guidable(hwnd: int, *, is_own: Callable[[int], bool]) -> bool:
+def guidable(hwnd: int, *, is_own: Callable[[int], bool], allow_minimized: bool = False) -> bool:
     """Whether a top-level window is an ordinary app window the user works in.
 
     Always-on-top windows, tool palettes, owned popups, cloaked (hidden) store
-    apps, minimized and tiny windows, the desktop, the taskbar, and OpenWand's
-    own windows are never guided.
+    apps, tiny windows, the desktop, the taskbar, and OpenWand's own windows
+    are never guided. Minimized windows count only with ``allow_minimized``:
+    an app the model names may be minimized, and the guide restores it.
     """
     user = _user32()
     if not hwnd or not user.IsWindow(wintypes.HWND(hwnd)) or not user.IsWindowVisible(wintypes.HWND(hwnd)):
         return False
-    if user.IsIconic(wintypes.HWND(hwnd)) or int(user.GetAncestor(hwnd, _GA_ROOT) or 0) != hwnd:
+    minimized = bool(user.IsIconic(wintypes.HWND(hwnd)))
+    if (minimized and not allow_minimized) or int(user.GetAncestor(hwnd, _GA_ROOT) or 0) != hwnd:
         return False
     if user.GetWindow(hwnd, _GW_OWNER) or _class_name(user, hwnd) in _SHELL_CLASSES:
         return False
@@ -184,12 +187,29 @@ def guidable(hwnd: int, *, is_own: Callable[[int], bool]) -> bool:
     if style & _WS_CHILD or extended & (_WS_EX_TOOLWINDOW | _WS_EX_TOPMOST | _WS_EX_NOACTIVATE):
         return False
     left, top, right, bottom = _window_rect(user, hwnd)
-    if right - left < _MIN_GUIDE_SIZE[0] or bottom - top < _MIN_GUIDE_SIZE[1]:
+    if not minimized and (right - left < _MIN_GUIDE_SIZE[0] or bottom - top < _MIN_GUIDE_SIZE[1]):
         return False
     pid, _ = _pid_and_thread(user, hwnd)
     if not pid or pid == os.getpid() or is_own(hwnd) or _cloaked(hwnd):
         return False
     return bool(window_title(hwnd))
+
+
+def app_windows(*, is_own: Callable[[int], bool]) -> list[int]:
+    """Every open app window that could be guided, front to back, minimized ones included."""
+    user = _user32()
+    found: list[int] = []
+    callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    @callback_type
+    def collect(window, _data):
+        hwnd = int(window or 0)
+        if guidable(hwnd, is_own=is_own, allow_minimized=True):
+            found.append(hwnd)
+        return True
+
+    user.EnumWindows(collect, 0)
+    return found
 
 
 def find_guide_window(hwnd: int = 0, *, is_own: Callable[[int], bool]) -> int:
@@ -327,6 +347,35 @@ class WindowTarget:
     @property
     def name(self) -> str:
         return window_title(self.root)
+
+    def bring_forward(self) -> bool:
+        """Restore the app if it is minimized and bring it to the front. True when it is in front.
+
+        OpenWand's input is joined to the foreground window's thread for just
+        this call, the documented way to pass focus between threads, and
+        separated again at once. No keys are sent.
+        """
+        handle = wintypes.HWND(self.root)
+        try:
+            if self.user.IsIconic(handle):
+                self.user.ShowWindow(handle, _SW_RESTORE)
+            current = int(self.user.GetForegroundWindow() or 0)
+            _, other = _pid_and_thread(self.user, current) if current else (0, 0)
+            mine = int(ctypes.windll.kernel32.GetCurrentThreadId())
+            joined = bool(other) and other != mine and bool(self.user.AttachThreadInput(mine, other, True))
+            try:
+                self.user.BringWindowToTop(handle)
+                self.user.SetForegroundWindow(handle)
+            finally:
+                if joined:
+                    self.user.AttachThreadInput(mine, other, False)
+            return self._in_front()
+        except (AttributeError, OSError):
+            return False
+
+    def _in_front(self) -> bool:
+        foreground = int(self.user.GetForegroundWindow() or 0)
+        return bool(foreground) and self.belongs(foreground)
 
     def alive(self) -> bool:
         return bool(self.user.IsWindow(wintypes.HWND(self.root)))
@@ -517,6 +566,34 @@ def raw_mouse_events(data: bytes, primary: int) -> list[bool]:
     return raw_button_events(record.mouse.state.buttons.usButtonFlags, primary)
 
 
+# RI_MOUSE_WHEEL and RI_MOUSE_HWHEEL: the wheel turned, up-down or sideways.
+_RAW_WHEEL_FLAGS = 0x0400 | 0x0800
+
+
+def raw_wheel_turned(data: bytes) -> bool:
+    """Whether one RAWINPUT record reports the mouse wheel (or a touchpad scroll) turning."""
+    if len(data) < ctypes.sizeof(_RawInputMouse):
+        return False
+    record = _RawInputMouse.from_buffer_copy(data[:ctypes.sizeof(_RawInputMouse)])
+    return record.header.dwType == _RIM_TYPEMOUSE and bool(
+        record.mouse.state.buttons.usButtonFlags & _RAW_WHEEL_FLAGS
+    )
+
+
+def wait_for_next_frame(frames: int = 2) -> bool:
+    """Wait until Windows has put this many new frames on screen. False when it can't say.
+
+    After a window is hidden, the screen still shows it until the next frame.
+    Waiting for the frame itself replaces guessing how long that takes, which
+    is longer on a slow or remote display.
+    """
+    try:
+        flush = ctypes.windll.dwmapi.DwmFlush
+        return all(flush() == 0 for _ in range(max(1, frames)))
+    except (AttributeError, OSError):
+        return False
+
+
 class PrimaryClicks:
     """Record primary-button presses and releases with Raw Input.
 
@@ -545,10 +622,16 @@ class PrimaryClicks:
         self._ready = threading.Event()
         self._running = False
         self._primary = _VK_LBUTTON
+        self._wheel = False
 
     @property
     def running(self) -> bool:
         return self._running
+
+    def take_wheel(self) -> bool:
+        """Whether the wheel turned since the last call. Always False while raw input isn't running."""
+        turned, self._wheel = self._wheel, False
+        return turned
 
     def start(self) -> bool:
         if self._running:
@@ -569,6 +652,7 @@ class PrimaryClicks:
             thread.join(timeout=2.0)
         self._running = False
         self._thread_id = 0
+        self._wheel = False
         self.drain()
 
     def drain(self) -> list[tuple[bool, tuple[int, int]]]:
@@ -638,6 +722,8 @@ class PrimaryClicks:
                     size.value = len(buffer)
                     read = user.GetRawInputData(message.lParam, self._RID_INPUT, buffer, ctypes.byref(size), header_size)
                     if read != 0xFFFFFFFF:
+                        if raw_wheel_turned(buffer.raw[:read]):
+                            self._wheel = True
                         pressed = raw_mouse_events(buffer.raw[:read], self._primary)
                         if pressed:
                             # Where the pointer was when Windows queued this input.
@@ -810,6 +896,14 @@ def _labels(lines: list, frame: Frame) -> list[Label]:
     return labels
 
 
+def mostly_localized(labels: Sequence[Label]) -> bool:
+    """Whether a window's text is mainly in a non-English script, such as Chinese menus."""
+    localized = sum(
+        1 for label in labels if any(char.isalpha() and not char.isascii() for char in label.text)
+    )
+    return localized >= 3 and localized * 5 >= len(labels)
+
+
 class WindowsOcr:
     """Read text with Windows' built-in OCR engine (Windows.Media.Ocr), in this process.
 
@@ -823,9 +917,18 @@ class WindowsOcr:
     guide runs.
     """
 
+    # A window with fewer labels than this says too little about the app's language to settle it.
+    _ENOUGH_LABELS = 5
+
     def __init__(self) -> None:
         # (engine for the user's profile languages, English engine or None); they may be one engine.
         self._engines: tuple[windows_ocr.OcrEngine, windows_ocr.OcrEngine | None] | None = None
+        # Whether the app being guided shows the user's language (True) or English (False); None until known.
+        self._localized: bool | None = None
+
+    def forget_app(self) -> None:
+        """Decide the app's language afresh on the next reading: a new guide, or a step that wasn't found."""
+        self._localized = None
 
     def _load(self) -> tuple[windows_ocr.OcrEngine, windows_ocr.OcrEngine | None]:
         if self._engines is None:
@@ -836,15 +939,40 @@ class WindowsOcr:
         self._load()
 
     def recognize(self, frame: Frame, *, english: bool = True) -> list[Label]:
+        """Read the window's text.
+
+        ``english`` means the plan's labels are English. The app may still be
+        in the user's own language (a Chinese Paint.NET asked about in
+        English), and the English engine can't read that at all. So the
+        window is read in the user's language first; when most of its text is
+        in that language, that reading is used, and the model can match the
+        English plan to it. Otherwise the English engine reads it, which keeps
+        English apps on a localized desktop matching exactly.
+
+        An app keeps its language for a whole guide, so the answer is
+        remembered until ``forget_app``: later steps read the window once, not
+        twice. On a Chinese desktop that is the difference between about 0.2 s
+        and 0.05 s a step for an English app.
+        """
         try:
             profile, english_engine = self._load()
-            engine = english_engine if english and english_engine is not None else profile
-            return _labels(engine.read(frame.pixels, frame.size), frame)
+            if not english or english_engine is None or english_engine is profile:
+                engine = english_engine if english and english_engine is not None else profile
+                return _labels(engine.read(frame.pixels, frame.size), frame)
+            if self._localized is not False:
+                localized = _labels(profile.read(frame.pixels, frame.size), frame)
+                if self._localized or mostly_localized(localized):
+                    self._localized = True
+                    return localized
+                if len(localized) >= self._ENOUGH_LABELS:
+                    self._localized = False
+            return _labels(english_engine.read(frame.pixels, frame.size), frame)
         except Exception:
             self.close()
             raise
 
     def close(self) -> None:
+        self._localized = None
         engines, self._engines = self._engines, None
         if engines is not None:
             profile, english = engines

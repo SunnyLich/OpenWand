@@ -40,7 +40,7 @@ KOKORO_CUDA_TORCH_PACKAGE = "torch==2.11.0+cu128"
 KOKORO_PACKAGE = "kokoro==0.9.4"
 SOUNDFILE_PACKAGE = "soundfile==0.14.0"
 KOKORO_TRANSFORMERS_PACKAGE = "transformers==5.13.1"
-KOKORO_MISAKI_PACKAGE = "misaki[en]==0.9.4"
+KOKORO_MISAKI_PACKAGE = "misaki[en,zh]==0.9.4"
 KOKORO_LOGURU_PACKAGE = "loguru==0.7.3"
 ELEVENLABS_PACKAGE = "elevenlabs==2.55.0"
 # Live voice conversation (Gemini Live). Pin verified against the bundled
@@ -1925,6 +1925,19 @@ def kokoro_runtime_import_status() -> dict[str, object]:
     except Exception as exc:
         status["error"] = f"{type(exc).__name__}: {exc}"
     return status
+
+
+def kokoro_test_connection_subprocess(voice: str, language: str, device: str) -> tuple[bool, str]:
+    """Run native model loading outside Qt, with a bounded test timeout."""
+    result = _optional_probe_status(
+        "kokoro-tts-test",
+        {"valid": False, "error": "Kokoro speech test failed."},
+        extra_args=[voice, language, device],
+        dependency_source=str(optional_package_runtime_status("kokoro", device=device).get("source") or "managed"),
+        timeout=120,
+    )
+    ok = bool(result.get("valid"))
+    return ok, "TTS route OK: kokoro" if ok else str(result.get("error") or "Kokoro speech test failed.")
 
 
 def kokoro_runtime_import_status_subprocess() -> dict[str, object]:

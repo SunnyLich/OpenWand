@@ -50,6 +50,8 @@ click==8.4.2
     #   typer
 cloudpathlib==0.24.0
     # via weasel
+cn2an==0.5.24
+    # via misaki
 colorama==0.4.6
     # via
     #   -c requirements/requirements-windows.lock
@@ -122,6 +124,8 @@ idna==3.18
     #   requests
 isodate==0.7.2
     # via csvw
+jieba==0.42.1
+    # via misaki
 jinja2==3.1.6
     # via
     #   spacy
@@ -178,6 +182,8 @@ numpy==2.5.0
     #   spacy
     #   thinc
     #   transformers
+ordered-set==4.1.0
+    # via misaki
 packaging==26.2
     # via
     #   -c requirements/requirements-windows.lock
@@ -192,6 +198,8 @@ preshed==3.0.13
     # via
     #   spacy
     #   thinc
+proces==0.1.7
+    # via cn2an
 pycparser==3.0
     # via
     #   -c requirements/requirements-windows.lock
@@ -212,6 +220,12 @@ pygments==2.20.0
     #   rich
 pyparsing==3.3.2
     # via rdflib
+pypinyin==0.55.0
+    # via
+    #   misaki
+    #   pypinyin-dict
+pypinyin-dict==0.9.0
+    # via misaki
 python-dateutil==2.9.0.post0
     # via
     #   -c requirements/requirements-windows.lock
