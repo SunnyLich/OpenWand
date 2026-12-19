@@ -253,6 +253,24 @@ def test_tool_outcome_only_reports_known_decisions(response, status):
     assert outcome["message"]
 
 
+@pytest.mark.parametrize(("found", "label"), [
+    ("Insert", "Insert"), ("插入", "插入"), ("lnsert", "Insert"), ("Format", ""), ("", ""),
+])
+def test_the_plans_own_label_is_reported_for_what_is_on_screen(found, label):
+    assert screen_guide.planned_label(["插入", "Insert"], found) == label
+
+
+def test_the_ai_is_told_which_label_the_app_shows_so_its_reply_uses_that_language():
+    told = screen_guide.tool_outcome({"status": "started", "shown_label": "Insert"})["message"]
+
+    assert 'The app shows "Insert" for step 1.' in told and "in that label's language only" in told
+    plain = screen_guide.tool_outcome({"status": "started"})["message"]
+    assert told.startswith(plain)
+    for response in ({"status": "started", "shown_label": " "}, {"status": "started", "shown_label": 3}):
+        assert screen_guide.tool_outcome(response)["message"] == plain
+    assert "Insert" not in screen_guide.tool_outcome({"status": "cancelled", "shown_label": "Insert"})["message"]
+
+
 def test_execute_tool_passes_the_named_app_to_the_guide():
     steps = [{"instruction": "Click File", "labels": ["File", "檔案"]}]
 
@@ -570,6 +588,19 @@ def test_guide_starts_with_the_plan_when_the_app_is_already_active(guide):
 
     assert guide.shown == ["Looking for the next step…"]
     assert not guide.focus_step and guide.step == 0
+
+
+@windows_qt
+def test_guide_says_which_of_the_plans_labels_the_app_shows(guide):
+    plan = [{"instruction": "Open the Insert menu", "labels": ["插入", "Insert"]}]
+    assert guide.first_label() == {"label": "", "reading": False}
+
+    assert guide.start(_FakeTarget(active=True), plan)
+    assert guide.first_label() == {"label": "", "reading": True}
+
+    # Windows' text reader took the capital I for a small l: the plan's label is told, not what was read.
+    guide.learned[0] = "lnsert"
+    assert guide.first_label() == {"label": "Insert", "reading": False}
 
 
 class _ForwardTarget(_FakeTarget):

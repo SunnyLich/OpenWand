@@ -165,7 +165,9 @@ async def _run_async(
     }
     if screen_guide_callback is not None:
         server, tool_name = _screen_guide_server(screen_guide_callback, screen_guide_apps)
-        options_kwargs["mcp_servers"] = {_OPENWAND_MCP_SERVER: server}
+        # Claude Code hides tools like this one until the model searches for them, which costs
+        # a whole extra model call before every guide. Show it from the start.
+        options_kwargs["mcp_servers"] = {_OPENWAND_MCP_SERVER: {**server, "alwaysLoad": True}}
         # OpenWand asks before the guide reads a window, so the SDK needn't ask too.
         options_kwargs["allowed_tools"] = [*options_kwargs["allowed_tools"], tool_name]
     cli_path = _claude_executable(required=False)

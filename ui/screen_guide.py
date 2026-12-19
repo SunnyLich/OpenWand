@@ -39,7 +39,7 @@ from core.platform.windows_screen_guide import (
     skip_fade_out,
     wait_for_next_frame,
 )
-from core.screen_guide import GuideStep, label_key, local_target, read_plan
+from core.screen_guide import GuideStep, label_key, local_target, planned_label, read_plan
 from ui.i18n import t
 from ui.rewrite_annotation import _native_screen_rect_to_qt
 from ui.shared.theme import theme_colors
@@ -1301,6 +1301,17 @@ class ScreenGuide(QObject):
             self.focus_step = True
             QTimer.singleShot(_FOCUS_GRACE_MS, lambda: self._ask_for_focus(target))
         return True
+
+    def first_label(self) -> dict:
+        """Which of the plan's labels step 1 really has in the app, so the AI's reply can use the app's language.
+
+        ``reading`` is true while the window is still being read, so it is worth asking again.
+        """
+        if self.target is None or not self.steps:
+            return {"label": "", "reading": False}
+        found = self.learned.get(0, "")
+        label = planned_label(self.steps[0]["labels"], found) if found else ""
+        return {"label": label, "reading": not found and not self.asking}
 
     def _ask_for_focus(self, target: WindowTarget) -> None:
         """Show the built-in first step: click the app. It is not one of the plan's steps."""

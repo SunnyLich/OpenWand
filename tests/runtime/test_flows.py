@@ -8103,7 +8103,7 @@ GUIDE_STEPS = [{"instruction": "Click File", "labels": ["File"]}]
 
 def _guide_flow(
     method, monkeypatch, *, start=None, target=42, warning=True, holder=None, mode="openwand",
-    app=None, find_app=None, conversation_id="", guide_ask=None, update=None,
+    app=None, find_app=None, conversation_id="", guide_ask=None, update=None, first_label=None,
 ):
     """Run one prompt whose model asks for a guide; return the fakes and what it saw."""
     monkeypatch.setattr(config, "CHAT_EXECUTION_MODE", mode)
@@ -8132,6 +8132,7 @@ def _guide_flow(
     ui = FakeWorker({
         "ui.screen_guide.start": start or (lambda _: {"status": "started"}),
         "ui.screen_guide.update": update or (lambda _: {"status": "updated"}),
+        "ui.screen_guide.first_label": first_label or (lambda _: {"label": "", "reading": False}),
     })
     flow, native, ui, brain, _ = make_flow(native=native, brain=brain, ui=ui)
     if holder is not None:
@@ -8165,6 +8166,25 @@ def test_screen_guide_tool_reaches_the_original_window(method, monkeypatch):
     started = ui.last_call("ui.screen_guide.start")["params"]
     assert {key: started[key] for key in ("hwnd", "steps", "warn")} == {"hwnd": 42, "steps": GUIDE_STEPS, "warn": True}
     assert _guide_answer(brain) == {"status": "started"}
+
+
+def test_the_model_is_told_which_of_its_labels_the_app_shows(monkeypatch):
+    answers = iter([{"label": "", "reading": True}, {"label": "Insert", "reading": False}])
+
+    _flow, _native, _ui, brain, _seen = _guide_flow("brain.chat", monkeypatch, first_label=lambda _: next(answers))
+
+    assert _guide_answer(brain) == {"status": "started", "shown_label": "Insert"}
+
+
+def test_the_reply_does_not_wait_long_for_a_label_the_guide_cannot_find(monkeypatch):
+    monkeypatch.setattr(flows_module, "_SCREEN_GUIDE_LABEL_WAIT", 0.2)
+
+    _flow, _native, ui, brain, _seen = _guide_flow(
+        "brain.chat", monkeypatch, first_label=lambda _: {"label": "", "reading": True},
+    )
+
+    assert _guide_answer(brain) == {"status": "started"}
+    assert 2 <= len(ui.calls_for("ui.screen_guide.first_label")) <= 4
 
 
 def test_the_guide_is_told_which_chat_it_came_from(monkeypatch):

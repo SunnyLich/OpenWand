@@ -137,6 +137,17 @@ def match_keys(text: str) -> tuple[str, str, str, str]:
     return exact, trimmed, loose, loose.translate(_LOOKALIKES).replace("rn", "m")
 
 
+def planned_label(labels: Sequence[str], found: str) -> str:
+    """The plan's own label for the control found on screen as ``found``, or "" when none of them match."""
+    shown = match_keys(found)
+    # From exact to forgiving, so a label that fits better wins over one listed first.
+    for form, text in enumerate(shown):
+        for label in labels:
+            if text and match_keys(label)[form] == text:
+                return label
+    return ""
+
+
 class _Rows:
     """The labels read from a window, ready to be looked up by a plan's label."""
 
@@ -374,6 +385,14 @@ def tool_outcome(response: object) -> dict:
     if status not in _OUTCOME_MESSAGES:
         status = UNAVAILABLE
     outcome: dict = {"status": status, "message": _OUTCOME_MESSAGES[status]}
+    label = response.get("shown_label") if isinstance(response, dict) else None
+    if status == STARTED and isinstance(label, str) and label.strip():
+        # The plan guesses the labels' language before the app is seen. This is one of the plan's
+        # own labels, never other text from the window.
+        outcome["message"] += (
+            f" The app shows {json.dumps(label.strip()[:MAX_LABEL], ensure_ascii=False)} for step 1. "
+            "In your reply, name every control in that label's language only, with no translation beside it."
+        )
     if status == APP_NOT_FOUND:
         names = response.get("open_apps") if isinstance(response, dict) else None
         outcome["open_apps"] = [

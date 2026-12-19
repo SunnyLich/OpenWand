@@ -211,6 +211,10 @@ class WorkerLike(Protocol):
         ...
 
 
+# How long the model's reply waits for the guide to find its first step.
+_SCREEN_GUIDE_LABEL_WAIT = 3.0
+
+
 def _is_screen_guide_request(payload: Any) -> bool:
     return isinstance(payload, dict) and payload.get("action") == SCREEN_GUIDE_TOOL
 
@@ -6301,11 +6305,28 @@ class FlowController:
         status = str(result.get("status") or "")
         if status not in {SCREEN_GUIDE_STARTED, SCREEN_GUIDE_CANCELLED}:
             status = SCREEN_GUIDE_UNAVAILABLE
+        label = self._screen_guide_first_label(current) if status == SCREEN_GUIDE_STARTED else ""
         if status == SCREEN_GUIDE_STARTED and not current():
             # The reply was stopped or replaced while the warning was open.
             self._fire(self.ui, "ui.screen_guide.stop")
             status = SCREEN_GUIDE_REPLACED
-        return {"status": status}
+        return {"status": status, **({"shown_label": label} if label and status == SCREEN_GUIDE_STARTED else {})}
+
+    def _screen_guide_first_label(self, current: Callable[[], bool]) -> str:
+        """Which of the model's own labels step 1 has on screen, once the guide has found it.
+
+        The model plans before anything is read, so it can guess the wrong language. The
+        guide is already on screen while this waits, and it waits a moment at most.
+        """
+        deadline = time.monotonic() + _SCREEN_GUIDE_LABEL_WAIT
+        while current():
+            shown = self._safe_call(self.ui, "ui.screen_guide.first_label", {}, timeout=2.0)
+            if not isinstance(shown, dict):
+                return ""
+            if shown.get("label") or not shown.get("reading") or time.monotonic() >= deadline:
+                return str(shown.get("label") or "")
+            time.sleep(0.1)
+        return ""
 
     def _update_screen_guide(self, request: dict[str, Any], *, still_current: Callable[[], bool]) -> dict[str, Any]:
         """Give the running guide the steps the AI sent when the guide asked it in the chat."""

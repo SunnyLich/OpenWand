@@ -6753,6 +6753,8 @@ class QtProtocolHost:
         if action == "stop":
             guide.stop()
             return {}
+        if action == "first_label":
+            return guide.first_label()
         if action == "update":
             # The AI answered the guide's question in the chat by calling the guide tool again.
             return {"status": "updated" if guide.new_plan(params.get("steps")) else "ended"}
