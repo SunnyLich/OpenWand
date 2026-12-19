@@ -26,7 +26,7 @@ redirect, so the Pages deployment stages the exact signed release installer usin
 `downloads.json`, checking its pinned SHA256 and size before deploying.
 
 Latest prepared Store package URL:
-`https://sunnylich.github.io/OpenWand/downloads/v0.12.3/OpenWand-v0.12.3-windows-x64-setup.exe`
+`https://sunnylich.github.io/OpenWand/downloads/v0.13.2/OpenWand-v0.13.2-windows-x64-setup.exe`
 
 This records the prepared installer URL; certification and Store publication
 status must be checked in Partner Center.

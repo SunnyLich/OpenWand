@@ -13,6 +13,13 @@
       "url": "https://github.com/SunnyLich/OpenWand/releases/download/v0.12.3/OpenWand-v0.12.3-windows-x64-setup.exe",
       "sha256": "758f8d122b4078c2b6c794397035ed9902f4124c52488b417fe23f1346c5571b",
       "size": 272307064
+    },
+    {
+      "version": "v0.13.2",
+      "filename": "OpenWand-v0.13.2-windows-x64-setup.exe",
+      "url": "https://github.com/SunnyLich/OpenWand/releases/download/v0.13.2/OpenWand-v0.13.2-windows-x64-setup.exe",
+      "sha256": "ad4dadcea9262baab72a5d56e5ff1323b19b2a605935c87302f7b5489326c214",
+      "size": 272875536
     }
   ]
 }
