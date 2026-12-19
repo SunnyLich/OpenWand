@@ -150,6 +150,29 @@ def test_harness_prewarm_starts_reusable_codex_server(monkeypatch):
     }
 
 
+def test_harness_prewarm_starts_claude_code_for_the_question_being_typed(monkeypatch):
+    import config
+    from core.harness_clients import claude
+
+    started: list = []
+    monkeypatch.setattr(config, "CHAT_EXECUTION_MODE", "claude", raising=False)
+    monkeypatch.setitem(sys.modules, "claude_agent_sdk", types.ModuleType("claude_agent_sdk"))
+    monkeypatch.setattr(claude, "close_warm_claude", lambda: started.append("closed"))
+    monkeypatch.setattr(
+        claude, "prewarm_claude",
+        lambda cwd, **kwargs: started.append((cwd, kwargs)) or {"ready": True, "cached": False},
+    )
+    prewarm = handlers.HANDLERS["brain.harness.prewarm"]
+
+    # At launch and after a settings change nobody is asking yet.
+    assert prewarm() == {"ready": False, "skipped": False, "provider": "claude"}
+    assert started == ["closed"]
+
+    question = {"cwd": "", "screen_guide": True, "screen_guide_apps": ["soffice.bin"]}
+    assert prewarm(question) == {"provider": "claude", "ready": True, "cached": False}
+    assert started[1:] == [(None, {"offer_guide": True, "apps": ["soffice.bin"]})]
+
+
 def test_llm_prefix_prewarm_forwards_static_policy_without_dynamic_context(monkeypatch):
     import config
     from core.llm_clients import client as llm_client

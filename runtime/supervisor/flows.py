@@ -5570,6 +5570,25 @@ class FlowController:
         except Exception:
             log.exception("agent harness prewarm did not start")
 
+    def _prewarm_claude_question(self, caller: dict[str, Any], generation: int) -> None:
+        """Start Claude Code while the user types, with the tools their question will offer."""
+        import config
+
+        if str(getattr(config, "CHAT_EXECUTION_MODE", "openwand") or "").strip().lower() != "claude":
+            return
+        question: dict[str, Any] = {"cwd": _configured_harness_workspace("claude")}
+        if self._screen_guide_offered(caller):
+            question["screen_guide"] = True
+            question["screen_guide_apps"] = self._screen_guide_open_apps()
+        with self._lock:
+            asking = self._pending is not None and self._is_current(generation)
+        if not asking:
+            return  # Already sent or closed.
+        try:
+            self.brain.call("brain.harness.prewarm", {"question": question}, timeout=120.0, wait=False)
+        except Exception:
+            log.exception("Claude Code prewarm did not start")
+
     def _prewarm_llm_prefix(self, caller: dict[str, Any], *, route_kind: str) -> None:
         """Queue the caller's stable OpenWand prefix while the UI is idle."""
         try:
@@ -8489,6 +8508,7 @@ class FlowController:
             pending.context_ready.set()
             if self._is_current(generation):
                 self._safe_call(self.ui, "ui.intent.activate", timeout=30.0)
+                self._prewarm_claude_question(pending.caller, generation)
             self._prefetch_intent_context(pending, generation)
         finally:
             pending.context_ready.set()

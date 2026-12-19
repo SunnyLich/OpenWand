@@ -382,11 +382,18 @@ def brain_privacy_prewarm() -> dict[str, Any]:
 
 
 @handler("brain.harness.prewarm")
-def brain_harness_prewarm() -> dict[str, Any]:
-    """Start the selected reusable local harness before the first prompt."""
+def brain_harness_prewarm(question: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Start the selected local harness before the prompt it will answer.
+
+    ChatGPT's app-server is kept and reused. Claude Code answers one question
+    and closes, so it starts when the user opens the question window:
+    ``question`` then says what it will be offered.
+    """
     import config
 
     provider = str(getattr(config, "CHAT_EXECUTION_MODE", "openwand") or "openwand").strip().lower()
+    if provider == "claude":
+        return _prewarm_claude(question)
     if provider != "codex":
         return {"ready": False, "skipped": True, "provider": provider}
     try:
@@ -400,6 +407,31 @@ def brain_harness_prewarm() -> dict[str, Any]:
         message = f"{type(exc).__name__}: {exc}"
         _log(f"Codex app-server prewarm failed: {message}")
         return {"ready": False, "skipped": False, "provider": "codex", "error": message}
+
+
+def _prewarm_claude(question: dict[str, Any] | None) -> dict[str, Any]:
+    """Start Claude Code for the question being typed, or only load its library when there is none."""
+    from core.screen_guide import read_apps
+
+    try:
+        import claude_agent_sdk  # noqa: F401 - loading it takes over a second the first time
+
+        from core.harness_clients import claude
+
+        if question is None:
+            claude.close_warm_claude()  # Settings changed: don't keep one started with the old ones.
+            return {"ready": False, "skipped": False, "provider": "claude"}
+        result = claude.prewarm_claude(
+            str(question.get("cwd") or "") or None,
+            offer_guide=bool(question.get("screen_guide")),
+            apps=read_apps(question.get("screen_guide_apps")),
+        )
+        _log(f"Claude Code prewarm started cached={result.get('cached')}.")
+        return {"provider": "claude", **result}
+    except Exception as exc:  # noqa: BLE001 - the question itself can still start Claude Code.
+        message = f"{type(exc).__name__}: {exc}"
+        _log(f"Claude Code prewarm failed: {message}")
+        return {"ready": False, "skipped": False, "provider": "claude", "error": message}
 
 
 _SECRET_LABELS = {
