@@ -85,6 +85,60 @@ def test_settings_combo_ignores_wheel_when_popup_closed():
 
 
 @pytest.mark.skipif(pytest.importorskip("PySide6", reason="PySide6 not installed") is None, reason="PySide6 not installed")
+@pytest.mark.parametrize("at_right_edge", [False, True])
+def test_settings_combo_popup_shows_long_options_in_full(at_right_edge):
+    """A narrow field must not cut the middle out of the names in its list."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    from ui.settings_panel.dialog import _NoScrollCombo
+
+    app = QApplication.instance() or QApplication(sys.argv)
+    combo = _NoScrollCombo()
+    try:
+        # Windows opens combos as a plain list; Fusion would widen it by itself.
+        combo.setStyleSheet("QComboBox { combobox-popup: 0; }")
+        long_name = "ChatGPT Plus/Pro (your subscription)"
+        combo.addItems(["Google AI Studio", long_name])
+        combo.setFixedWidth(120)
+        screen = app.primaryScreen().availableGeometry()
+        combo.move(screen.right() - 130 if at_right_edge else screen.left() + 20, 100)
+        combo.show()
+        app.processEvents()
+
+        combo.showPopup()
+        app.processEvents()
+
+        view = combo.view()
+        text_width = view.fontMetrics().horizontalAdvance(long_name)
+        assert text_width > combo.width()
+        assert view.viewport().width() >= max(text_width, view.sizeHintForColumn(0))
+        assert view.window().frameGeometry().right() <= screen.right()
+    finally:
+        combo.hidePopup()
+        combo.deleteLater()
+        app.processEvents()
+
+
+@pytest.mark.skipif(pytest.importorskip("PySide6", reason="PySide6 not installed") is None, reason="PySide6 not installed")
+def test_copilot_model_route_uses_its_plain_provider_name():
+    """The Copilot route must not carry an untranslated storage detail."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    from ui.settings_panel.dialog import SettingsDialog
+
+    app = QApplication.instance() or QApplication(sys.argv)
+    dialog = SettingsDialog.__new__(SettingsDialog)
+    dialog._api_key_rows = []
+
+    labels = {provider: label for label, provider in dialog._get_api_key_display_options()}
+
+    assert labels["copilot"] == "GitHub Copilot"
+    app.processEvents()
+
+
+@pytest.mark.skipif(pytest.importorskip("PySide6", reason="PySide6 not installed") is None, reason="PySide6 not installed")
 def test_general_setting_reveals_optional_auto_open_bubble_choice():
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication
@@ -173,6 +227,100 @@ def test_app_settings_starts_with_conversation_harness_selector():
     finally:
         tab.deleteLater()
         app.processEvents()
+
+
+@pytest.mark.skipif(pytest.importorskip("PySide6", reason="PySide6 not installed") is None, reason="PySide6 not installed")
+def test_missing_agent_cli_offers_install_then_sign_in(monkeypatch):
+    """A missing Codex CLI must come with a way to install it, not just a message."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    from core.harness_clients import auth
+    from ui.settings_panel import dialog as dialog_module
+
+    app = QApplication.instance() or QApplication(sys.argv)
+    installed = {"codex": False}
+    launches: list[tuple[list[str], dict]] = []
+    refreshes: list[str] = []
+    monkeypatch.setattr(auth, "harness_installed", lambda provider: installed[provider])
+    monkeypatch.setattr(
+        dialog_module,
+        "_launch_terminal_command",
+        lambda command, **options: launches.append((command, options)) or True,
+    )
+    dialog = dialog_module.SettingsDialog()
+    monkeypatch.setattr(dialog, "_schedule_open_status_refresh", lambda: refreshes.append("refresh"))
+    try:
+        combo = dialog._fields["CHAT_EXECUTION_MODE"]
+        combo.setCurrentIndex(combo.findData("codex"))
+        assert dialog._harness_install_btn.isHidden() is True
+
+        dialog._harness_missing = {"codex"}
+        dialog._apply_status_result(
+            "_harness_auth_status_lbl", False, "Codex CLI is not installed. Click Install Codex CLI."
+        )
+        assert dialog._harness_install_btn.isHidden() is False
+        assert dialog._harness_install_btn.text() == "Install Codex CLI"
+        assert dialog._harness_login_btn.isHidden() is True
+        assert dialog._harness_logout_btn.isHidden() is True
+
+        dialog._harness_install_btn.click()
+        command, options = launches[0]
+        assert command == auth.harness_install_command("codex")
+        assert options["environment"] == {"CODEX_NON_INTERACTIVE": "1"}
+        assert "Installing" in dialog._harness_auth_status_lbl.text()
+
+        refreshes.clear()
+        dialog._harness_install_poll_tick()
+        assert dialog._harness_install_poll_timer.isActive() is True
+        assert refreshes == []
+        installed["codex"] = True
+        dialog._harness_install_poll_tick()
+        assert dialog._harness_install_poll_timer.isActive() is False
+        assert refreshes == ["refresh"]
+
+        dialog._harness_missing = set()
+        dialog._apply_status_result("_harness_auth_status_lbl", None, "Not logged in")
+        assert dialog._harness_install_btn.isHidden() is True
+        assert dialog._harness_login_btn.isHidden() is False
+        assert dialog._harness_login_btn.isEnabled() is True
+    finally:
+        dialog._cancel_async_ui_updates()
+        dialog.deleteLater()
+        app.processEvents()
+
+
+@pytest.mark.parametrize("language", ["zh", "zh-Hant", "es", "fr"])
+def test_agent_install_and_sign_in_wording_is_plain_and_translated(language):
+    """These lines must be translated, and must not fall back to login jargon."""
+    import config
+    from core.harness_clients import auth
+    from runtime.workers.ui_host import _translate_notice_text
+    from ui import i18n
+    from ui.settings_panel import dialog
+
+    app = pytest.importorskip("PySide6.QtWidgets").QApplication.instance()
+    config.APP_LANGUAGE = language
+    i18n.set_language(language, app=app)
+    sources = [
+        dialog._PROVIDER_LABELS["chatgpt"],
+        "sign in to GitHub first",
+        "Installing in the terminal window. You can sign in here when it finishes.",
+        "Could not open a terminal for the installation.",
+        *dialog._HARNESS_INSTALL_LABELS.values(),
+        *auth._NOT_INSTALLED_MESSAGES.values(),
+    ]
+    for source in sources:
+        translated = i18n.t(source)
+        assert translated != source
+        assert "OAuth" not in translated
+
+    needed = (
+        "ChatGPT needs the Codex CLI, which is not installed. "
+        "Open Settings > General and click Install Codex CLI."
+    )
+    assert i18n.t(needed) != needed
+    assert needed not in _translate_notice_text(f"LLM request failed: {needed}")
 
 
 @pytest.mark.workflow
@@ -3487,7 +3635,7 @@ def test_llm_model_routing_surface_translates_to_traditional_chinese(isolated_de
         assert any(text.endswith("\u804a\u5929\u6a21\u578b") for text in label_texts)
         assert "\u6e2c\u8a66\u804a\u5929\u6a21\u578b" in button_texts
         assert any(
-            text.startswith("ChatGPT Plus/Pro\uff08OAuth \u8a02\u95b1\uff09")
+            text.startswith("ChatGPT Plus/Pro\uff08\u4f7f\u7528\u4f60\u7684\u8a02\u95b1\uff09")
             for text in combo_texts
         )
         assert translated_caller["label"].text() == i18n.t("General") == "\u901a\u7528"

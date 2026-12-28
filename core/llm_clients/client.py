@@ -1451,7 +1451,7 @@ def tool_capability_warnings(tools_enabled: bool, *, llm_provider: str) -> list[
         return []
     if (llm_provider or "").strip().lower() == "chatgpt":
         return [
-            "ChatGPT Plus/Pro (OAuth subscription) cannot use live context tools here. "
+            "ChatGPT Plus/Pro (your subscription) cannot use live context tools here. "
             "Use On to attach context up front, or choose an API-key Chat model "
             "for Let model decide."
         ]

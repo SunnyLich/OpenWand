@@ -36,6 +36,24 @@ if QComboBox is not None:
             else:
                 event.ignore()
 
+        def showPopup(self):  # noqa: N802 - Qt override
+            """Open the list wide enough to read every option in full.
+
+            Qt sizes the list to the closed field, so in a narrow row it cuts
+            the middle out of long provider and model names.
+            """
+            view = self.view()
+            screen = self.screen().availableGeometry()
+            needed = view.sizeHintForColumn(0) + 2 * view.frameWidth()
+            if self.count() > self.maxVisibleItems():
+                needed += view.verticalScrollBar().sizeHint().width()
+            view.setMinimumWidth(min(max(self.width(), needed), screen.width()))
+            super().showPopup()
+            popup = view.window()
+            overflow = popup.frameGeometry().right() - screen.right()
+            if overflow > 0:
+                popup.move(max(screen.left(), popup.x() - overflow), popup.y())
+
 
     class WarningHeaderLabel(QLabel):
         """Header label that keeps warning help visible while hovered."""

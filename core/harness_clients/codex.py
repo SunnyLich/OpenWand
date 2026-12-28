@@ -32,12 +32,32 @@ _APPROVAL_POLICIES = ("on-request", "unlessTrusted")
 _REASONING_SUMMARY = "detailed"
 _PERSISTENT_CLIENT: _Client | None = None
 _PERSISTENT_CLIENT_LOCK = threading.RLock()
+
+
+def _installed_codex() -> str:
+    """Return the Codex CLI where its own installer puts it, if it is there.
+
+    A CLI installed while OpenWand is running is not on this process's PATH yet,
+    and apps started from the macOS Finder never see the user's shell PATH.
+    """
+    if os.name == "nt":
+        directory = os.getenv("CODEX_INSTALL_DIR", "").strip() or os.path.join(
+            os.getenv("LOCALAPPDATA", ""), "Programs", "OpenAI", "Codex", "bin"
+        )
+        candidates = [Path(directory) / "codex.exe"]
+    else:
+        directory = os.getenv("CODEX_INSTALL_DIR", "").strip() or str(Path.home() / ".local" / "bin")
+        candidates = [Path(directory) / "codex", Path("/opt/homebrew/bin/codex"), Path("/usr/local/bin/codex")]
+    return next((str(path) for path in candidates if path.is_file()), "")
+
+
 def _codex_executable() -> str:
     configured = os.getenv("OPENWAND_CODEX_CLI", "").strip()
-    executable = configured or shutil.which("codex") or ""
+    executable = configured or shutil.which("codex") or _installed_codex()
     if not executable:
         raise CodexAppServerError(
-            "ChatGPT is unavailable. Install the Codex CLI or set OPENWAND_CODEX_CLI to its executable."
+            "ChatGPT needs the Codex CLI, which is not installed. "
+            "Open Settings > General and click Install Codex CLI."
         )
     return executable
 

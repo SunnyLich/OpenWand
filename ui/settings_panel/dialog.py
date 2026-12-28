@@ -4100,9 +4100,9 @@ class SettingsDialog(QDialog):
         # fake credential before it appears in Model routing.
         if not any(provider == "ollama" for _display, provider in options):
             options.append((t(_PROVIDER_LABELS["ollama"]), "ollama"))
-        options.append((t(_PROVIDER_LABELS.get("chatgpt", "ChatGPT Plus/Pro (OAuth subscription)")), "chatgpt"))
+        options.append((t(_PROVIDER_LABELS.get("chatgpt", "ChatGPT Plus/Pro (your subscription)")), "chatgpt"))
         if not any(provider == "copilot" for _display, provider in options):
-            options.append((t(_PROVIDER_LABELS.get("copilot", "GitHub Copilot") + " (keychain token)"), "copilot"))
+            options.append((t(_PROVIDER_LABELS.get("copilot", "GitHub Copilot")), "copilot"))
         return options
 
     def _credential_availability(self) -> dict[str, tuple[bool, str]]:
@@ -4124,7 +4124,7 @@ class SettingsDialog(QDialog):
             from core.auth import copilot_auth
             avail["copilot"] = (
                 copilot_auth.has_effective_token(),
-                t("sign in to GitHub or add a Copilot token first"),
+                t("sign in to GitHub first"),
             )
         except Exception:  # noqa: BLE001 — fail open
             avail["copilot"] = (True, "")
@@ -8503,6 +8503,66 @@ class SettingsDialog(QDialog):
         )
         self._start_harness_auth_poll(target=True)
 
+    def _harness_install(self) -> None:
+        """Open the selected agent CLI's official installer in a terminal."""
+        provider = self._selected_harness_provider()
+        if not provider:
+            return
+        from core.harness_clients.auth import harness_install_command, harness_install_environment
+
+        title = _HARNESS_INSTALL_LABELS[provider]
+        launched = _launch_terminal_command(
+            harness_install_command(provider),
+            cwd=Path.home(),
+            title=title,
+            failure_label=title,
+            environment=harness_install_environment(provider),
+        )
+        if not launched:
+            self._set_status_label(
+                self._harness_auth_status_lbl,
+                False,
+                "Could not open a terminal for the installation.",
+            )
+            return
+        self._set_status_label(
+            self._harness_auth_status_lbl,
+            None,
+            "Installing in the terminal window. You can sign in here when it finishes.",
+        )
+        self._harness_install_poll_provider = provider
+        self._harness_install_poll_ticks = 0
+        timer = getattr(self, "_harness_install_poll_timer", None)
+        if timer is None:
+            timer = QTimer(self)
+            timer.setInterval(2000)
+            timer.timeout.connect(self._harness_install_poll_tick)
+            self._harness_install_poll_timer = timer
+        timer.start()
+
+    def _harness_install_poll_tick(self) -> None:
+        """Offer sign-in as soon as the installer has put the CLI in place."""
+        from core.harness_clients.auth import harness_installed
+
+        provider = self._harness_install_poll_provider
+        if provider != self._selected_harness_provider():
+            self._harness_install_poll_timer.stop()
+            return
+        self._harness_install_poll_ticks += 1
+        # Ten minutes covers a slow download; the refresh then says what is true.
+        if harness_installed(provider) or self._harness_install_poll_ticks >= 300:
+            self._harness_install_poll_timer.stop()
+            self._refresh_harness_login_status()
+
+    def _sync_harness_install_button(self, provider: str) -> None:
+        """Offer Install instead of sign-in while the agent CLI is missing."""
+        missing = provider in getattr(self, "_harness_missing", set())
+        if provider in _HARNESS_INSTALL_LABELS:
+            self._harness_install_btn.setText(t(_HARNESS_INSTALL_LABELS[provider]))
+        self._harness_install_btn.setVisible(missing)
+        self._harness_login_btn.setVisible(not missing)
+        self._harness_logout_btn.setVisible(not missing)
+
     def _harness_logout(self) -> None:
         """Sign out of the selected harness without blocking the Settings UI."""
         provider = self._selected_harness_provider()
@@ -8639,6 +8699,8 @@ class SettingsDialog(QDialog):
             desc_label = getattr(self, "_harness_auth_desc_lbl", None)
             if isinstance(desc_label, QLabel) and selected in _HARNESS_LOGIN_DESCRIPTIONS:
                 desc_label.setText(t(_HARNESS_LOGIN_DESCRIPTIONS[selected]))
+            if hasattr(self, "_harness_install_btn"):
+                self._sync_harness_install_button(selected)
             if (
                 selected in {"codex", "claude"}
                 and hasattr(self, "_status_result_timer")
@@ -8672,14 +8734,18 @@ class SettingsDialog(QDialog):
         self._set_status_label(self._harness_auth_status_lbl, None, "Checking status...")
         harness_auth_layout.addWidget(self._harness_auth_status_lbl)
         harness_auth_row = self._button_row(
+            (_HARNESS_INSTALL_LABELS["codex"], self._harness_install),
             ("Sign in", self._harness_login),
             ("Sign out", self._harness_logout),
             ("Refresh", self._refresh_harness_login_status),
         )
         harness_buttons = harness_auth_row.findChildren(QPushButton)
-        self._harness_login_btn = harness_buttons[0]
-        self._harness_logout_btn = harness_buttons[1]
-        self._harness_auth_refresh_btn = harness_buttons[2]
+        self._harness_install_btn = harness_buttons[0]
+        self._harness_login_btn = harness_buttons[1]
+        self._harness_logout_btn = harness_buttons[2]
+        self._harness_auth_refresh_btn = harness_buttons[3]
+        self._harness_install_btn.setObjectName("settingsHarnessInstallButton")
+        self._harness_install_btn.hide()
         self._harness_login_btn.setObjectName("settingsHarnessLoginButton")
         self._harness_logout_btn.setObjectName("settingsHarnessLogoutButton")
         self._harness_auth_refresh_btn.setObjectName("settingsHarnessLoginRefreshButton")
@@ -11266,6 +11332,7 @@ class SettingsDialog(QDialog):
             "_auth_poll_timer",
             "_github_auth_poll_timer",
             "_harness_auth_poll_timer",
+            "_harness_install_poll_timer",
         ):
             timer = getattr(self, timer_name, None)
             if timer is not None and timer.isActive():
@@ -11331,6 +11398,12 @@ class SettingsDialog(QDialog):
                 from core.harness_clients.auth import harness_login_status
 
                 status = harness_login_status(harness_provider)
+                known_missing = set(getattr(self, "_harness_missing", set()))
+                if status.available:
+                    known_missing.discard(harness_provider)
+                else:
+                    known_missing.add(harness_provider)
+                self._harness_missing = known_missing
                 ok = (
                     True if status.available and status.logged_in is True
                     else None if status.available and status.logged_in is False
@@ -11376,6 +11449,7 @@ class SettingsDialog(QDialog):
                 return
         if attr != "_harness_auth_status_lbl":
             return
+        self._sync_harness_install_button(self._selected_harness_provider())
         target = getattr(self, "_harness_auth_poll_target", None)
         if target is True and ok is None:
             self._set_status_label(
@@ -13312,7 +13386,7 @@ _PROVIDER_LABELS: dict[str, str] = {
     "openai":     "OpenAI API",
     "anthropic":  "Anthropic",
     "google":     "Google AI Studio",
-    "chatgpt":    "ChatGPT Plus/Pro (OAuth subscription)",
+    "chatgpt":    "ChatGPT Plus/Pro (your subscription)",
     "copilot":    "GitHub Copilot",
     "deepseek":   "DeepSeek",
     "openrouter": "OpenRouter",
@@ -13341,6 +13415,11 @@ _PROVIDER_LABELS: dict[str, str] = {
     "none":       "None",
 }
 
+
+_HARNESS_INSTALL_LABELS = {
+    "codex": "Install Codex CLI",
+    "claude": "Install Claude Code",
+}
 
 # What each agent's sign-in really shares: OpenWand runs the user's own CLI
 # with its default profile (Codex only moves when OPENWAND_CODEX_HOME is set).

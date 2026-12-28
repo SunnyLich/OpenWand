@@ -731,8 +731,8 @@ Dejar decidir al modelo — expone búsqueda web y herramientas para obtener pá
       <translation>Inicio de sesión de suscripción ChatGPT Plus/Pro</translation>
     </message>
     <message>
-      <source>ChatGPT Plus/Pro (OAuth subscription) cannot use live context tools here. Use On to attach context up front, or choose an API-key Chat model for Let model decide.</source>
-      <translation>ChatGPT Plus/Pro (suscripción OAuth) no puede usar herramientas de contexto en vivo aquí. Usa Activado para adjuntar contexto al inicio, o elige un modelo de chat con clave API para Dejar que el modelo decida.</translation>
+      <source>ChatGPT Plus/Pro (your subscription) cannot use live context tools here. Use On to attach context up front, or choose an API-key Chat model for Let model decide.</source>
+      <translation>ChatGPT Plus/Pro (tu suscripción) no puede usar herramientas de contexto en vivo aquí. Usa Activado para adjuntar contexto al inicio, o elige un modelo de chat con clave API para Dejar que el modelo decida.</translation>
     </message>
     <message>
       <source>Checking status...</source>
@@ -867,8 +867,8 @@ Dejar decidir al modelo — expone búsqueda web y herramientas para obtener pá
       <translation>Cancela el instalador antes de cerrar esta ventana.</translation>
     </message>
     <message>
-      <source>ChatGPT Plus/Pro (OAuth subscription)</source>
-      <translation>ChatGPT Plus/Pro (suscripción OAuth)</translation>
+      <source>ChatGPT Plus/Pro (your subscription)</source>
+      <translation>ChatGPT Plus/Pro (tu suscripción)</translation>
     </message>
     <message>
       <source>OpenAI API (API key billing)</source>
@@ -5288,8 +5288,8 @@ Kokoro también puede necesitar eSpeak NG instalado por separado si Probar TTS i
       <translation>inicia sesión primero</translation>
     </message>
     <message>
-      <source>sign in to GitHub or add a Copilot token first</source>
-      <translation>inicia sesión en GitHub o añade un token de Copilot primero</translation>
+      <source>sign in to GitHub first</source>
+      <translation>primero inicia sesión en GitHub</translation>
     </message>
     <message>
       <source>{count} matching pages.</source>
@@ -6932,5 +6932,13 @@ OpenWand se cerrará para completar el restablecimiento. Ábrelo de nuevo para e
     <message><source>English (British)</source><translation>Inglés (británico)</translation></message>
     <message><source>Portuguese (Brazilian)</source><translation>Portugués (brasileño)</translation></message>
     <message><source>The AI didn't write an answer. Try asking again.</source><translation>La IA no escribió ninguna respuesta. Vuelve a preguntar.</translation></message>
+    <message><source>Install Codex CLI</source><translation>Instalar Codex CLI</translation></message>
+    <message><source>Install Claude Code</source><translation>Instalar Claude Code</translation></message>
+    <message><source>Codex CLI is not installed. Click Install Codex CLI.</source><translation>Codex CLI no está instalado. Haz clic en «Instalar Codex CLI».</translation></message>
+    <message><source>Claude Code is not installed. Click Install Claude Code.</source><translation>Claude Code no está instalado. Haz clic en «Instalar Claude Code».</translation></message>
+    <message><source>Installing in the terminal window. You can sign in here when it finishes.</source><translation>Instalando en la ventana del terminal. Cuando termine, podrás iniciar sesión aquí.</translation></message>
+    <message><source>Could not open a terminal for the installation.</source><translation>No se pudo abrir un terminal para la instalación.</translation></message>
+    <message><source>ChatGPT needs the Codex CLI, which is not installed. Open Settings &gt; General and click Install Codex CLI.</source><translation>ChatGPT necesita Codex CLI, que no está instalado. Abre Configuración &gt; General y haz clic en «Instalar Codex CLI».</translation></message>
+    <message><source>Claude Agent needs Claude Code, which is not installed. Open Settings &gt; General and click Install Claude Code.</source><translation>Claude Agent necesita Claude Code, que no está instalado. Abre Configuración &gt; General y haz clic en «Instalar Claude Code».</translation></message>
   </context>
 </TS>

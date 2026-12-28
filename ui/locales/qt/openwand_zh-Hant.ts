@@ -731,8 +731,8 @@ Let model decide — expose web search and browser page fetch tools.</source>
       <translation>ChatGPT Plus/Pro 訂閱登入</translation>
     </message>
     <message>
-      <source>ChatGPT Plus/Pro (OAuth subscription) cannot use live context tools here. Use On to attach context up front, or choose an API-key Chat model for Let model decide.</source>
-      <translation>ChatGPT Plus/Pro（OAuth 訂閱）在這裡無法使用即時上下文工具。請用「開啟」預先附加上下文，或為「讓模型決定」選擇 API 金鑰聊天模型。</translation>
+      <source>ChatGPT Plus/Pro (your subscription) cannot use live context tools here. Use On to attach context up front, or choose an API-key Chat model for Let model decide.</source>
+      <translation>ChatGPT Plus/Pro（使用你的訂閱）在這裡無法使用即時上下文工具。請用「開啟」預先附加上下文，或為「讓模型決定」選擇 API 金鑰聊天模型。</translation>
     </message>
     <message>
       <source>Checking status...</source>
@@ -867,8 +867,8 @@ Let model decide — expose web search and browser page fetch tools.</source>
       <translation>關閉此視窗前請先取消安裝程式。</translation>
     </message>
     <message>
-      <source>ChatGPT Plus/Pro (OAuth subscription)</source>
-      <translation>ChatGPT Plus/Pro（OAuth 訂閱）</translation>
+      <source>ChatGPT Plus/Pro (your subscription)</source>
+      <translation>ChatGPT Plus/Pro（使用你的訂閱）</translation>
     </message>
     <message>
       <source>OpenAI API (API key billing)</source>
@@ -5327,8 +5327,8 @@ Continue?</source>
       <translation>請先登入</translation>
     </message>
     <message>
-      <source>sign in to GitHub or add a Copilot token first</source>
-      <translation>請先登入 GitHub 或新增 Copilot 權杖</translation>
+      <source>sign in to GitHub first</source>
+      <translation>請先登入 GitHub</translation>
     </message>
     <message>
       <source>{count} matching pages.</source>
@@ -6936,5 +6936,13 @@ OpenWand 將關閉以完成重設。之後重新開啟即可從全新狀態開�
     <message><source>English (British)</source><translation>英語（英式）</translation></message>
     <message><source>Portuguese (Brazilian)</source><translation>葡萄牙語（巴西）</translation></message>
     <message><source>The AI didn't write an answer. Try asking again.</source><translation>AI 沒有寫出回答。請再問一次。</translation></message>
+    <message><source>Install Codex CLI</source><translation>安裝 Codex CLI</translation></message>
+    <message><source>Install Claude Code</source><translation>安裝 Claude Code</translation></message>
+    <message><source>Codex CLI is not installed. Click Install Codex CLI.</source><translation>尚未安裝 Codex CLI。請按「安裝 Codex CLI」。</translation></message>
+    <message><source>Claude Code is not installed. Click Install Claude Code.</source><translation>尚未安裝 Claude Code。請按「安裝 Claude Code」。</translation></message>
+    <message><source>Installing in the terminal window. You can sign in here when it finishes.</source><translation>正在終端機視窗中安裝。完成後就能在這裡登入。</translation></message>
+    <message><source>Could not open a terminal for the installation.</source><translation>無法開啟終端機進行安裝。</translation></message>
+    <message><source>ChatGPT needs the Codex CLI, which is not installed. Open Settings &gt; General and click Install Codex CLI.</source><translation>ChatGPT 需要 Codex CLI，但尚未安裝。請開啟「設定」&gt;「通用」，然後按「安裝 Codex CLI」。</translation></message>
+    <message><source>Claude Agent needs Claude Code, which is not installed. Open Settings &gt; General and click Install Claude Code.</source><translation>Claude Agent 需要 Claude Code，但尚未安裝。請開啟「設定」&gt;「通用」，然後按「安裝 Claude Code」。</translation></message>
   </context>
 </TS>

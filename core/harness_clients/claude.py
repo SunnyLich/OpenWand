@@ -61,10 +61,15 @@ def _claude_executable(*, required: bool = True) -> str:
     executable = shutil.which("claude") or ""
     if executable:
         return executable
+    # Claude Code's own installer puts it here, which may not be on PATH yet.
+    installed = Path.home() / ".local" / "bin" / ("claude.exe" if os.name == "nt" else "claude")
+    if installed.is_file():
+        return str(installed)
     if not required:
         return ""
     raise ClaudeHarnessError(
-        "Claude harness is unavailable. Install claude-agent-sdk or set OPENWAND_CLAUDE_CLI to its executable."
+        "Claude Agent needs Claude Code, which is not installed. "
+        "Open Settings > General and click Install Claude Code."
     )
 
 

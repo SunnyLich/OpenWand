@@ -50,9 +50,41 @@ def test_normalized_cwd_uses_parent_for_file(tmp_path: Path) -> None:
 def test_codex_client_unavailable_is_reported_before_process_start(monkeypatch):
     monkeypatch.delenv("OPENWAND_CODEX_CLI", raising=False)
     monkeypatch.setattr(codex.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(codex, "_installed_codex", lambda: "")
 
-    with pytest.raises(CodexAppServerError, match="ChatGPT is unavailable"):
+    with pytest.raises(CodexAppServerError, match="click Install Codex CLI"):
         codex._codex_executable()
+
+
+def test_codex_installed_while_openwand_runs_is_found_off_path(tmp_path, monkeypatch):
+    """The installer updates PATH for new programs only, not for OpenWand itself."""
+    monkeypatch.delenv("OPENWAND_CODEX_CLI", raising=False)
+    monkeypatch.setattr(codex.shutil, "which", lambda _name: None)
+    monkeypatch.setenv("CODEX_INSTALL_DIR", str(tmp_path))
+    installed = tmp_path / ("codex.exe" if codex.os.name == "nt" else "codex")
+    installed.write_bytes(b"")
+
+    assert codex._codex_executable() == str(installed)
+
+
+def test_claude_installed_while_openwand_runs_is_found_off_path(tmp_path, monkeypatch):
+    """A build without the bundled Claude Code uses the one its installer adds."""
+    import sys
+
+    from core.harness_clients import claude
+
+    monkeypatch.delenv("OPENWAND_CLAUDE_CLI", raising=False)
+    monkeypatch.setitem(sys.modules, "claude_agent_sdk", None)
+    monkeypatch.setattr(claude.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(claude.Path, "home", lambda: tmp_path)
+    with pytest.raises(claude.ClaudeHarnessError, match="click Install Claude Code"):
+        claude._claude_executable()
+
+    installed = tmp_path / ".local" / "bin" / ("claude.exe" if claude.os.name == "nt" else "claude")
+    installed.parent.mkdir(parents=True)
+    installed.write_bytes(b"")
+
+    assert claude._claude_executable() == str(installed)
 
 
 @pytest.mark.parametrize(

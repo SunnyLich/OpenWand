@@ -55,6 +55,52 @@ def harness_logout_command(provider: str) -> list[str]:
     return [executable, "auth", "logout"]
 
 
+# The providers' own one-line installers, as published in their setup guides.
+_INSTALL_SCRIPTS = {
+    "codex": "https://chatgpt.com/codex/install",
+    "claude": "https://claude.ai/install",
+}
+_NOT_INSTALLED_MESSAGES = {
+    "codex": "Codex CLI is not installed. Click Install Codex CLI.",
+    "claude": "Claude Code is not installed. Click Install Claude Code.",
+}
+
+
+def harness_installed(provider: str) -> bool:
+    """Return whether the selected harness CLI can be found, without running it."""
+    try:
+        return bool(harness_executable(provider))
+    except Exception:  # noqa: BLE001 - a missing CLI is the expected answer here
+        return False
+
+
+def harness_install_command(provider: str) -> list[str]:
+    """Return the provider's official install command for a visible terminal."""
+    url = _INSTALL_SCRIPTS[_provider(provider)]
+    if os.name == "nt":
+        # Kept free of quotes and pipes: cmd.exe hosts the terminal and would
+        # otherwise read them itself.
+        return [
+            "powershell.exe",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            "iex",
+            "(irm",
+            f"{url}.ps1)",
+        ]
+    # Fetch first, so a failed download is reported instead of piping nothing
+    # into a shell that then exits successfully.
+    return ["bash", "-c", f'script="$(curl -fsSL {url}.sh)" && printf "%s\\n" "$script" | bash']
+
+
+def harness_install_environment(provider: str) -> dict[str, str]:
+    """Return environment overrides for the harness installer."""
+    # Without this the Codex installer ends by offering to start Codex itself.
+    return {"CODEX_NON_INTERACTIVE": "1"} if _provider(provider) == "codex" else {}
+
+
 def harness_login_environment(provider: str) -> dict[str, str]:
     """Return environment overrides for an interactive harness login."""
     return _codex_environment_overrides() if _provider(provider) == "codex" else {}
@@ -96,8 +142,8 @@ def harness_login_status(provider: str, *, timeout: float = 5.0) -> HarnessLogin
     provider = _provider(provider)
     try:
         executable = harness_executable(provider)
-    except Exception as exc:  # noqa: BLE001 - normalized for the Settings UI
-        return HarnessLoginStatus(provider, False, None, str(exc))
+    except Exception:  # noqa: BLE001 - normalized for the Settings UI
+        return HarnessLoginStatus(provider, False, None, _NOT_INSTALLED_MESSAGES[provider])
 
     try:
         command = _status_command(provider, executable)

@@ -731,8 +731,8 @@ Laisser le modèle décider — expose la recherche web et les outils de lecture
       <translation>Connexion d’abonnement ChatGPT Plus/Pro</translation>
     </message>
     <message>
-      <source>ChatGPT Plus/Pro (OAuth subscription) cannot use live context tools here. Use On to attach context up front, or choose an API-key Chat model for Let model decide.</source>
-      <translation>ChatGPT Plus/Pro (abonnement OAuth) ne peut pas utiliser les outils de contexte en direct ici. Utilisez Activé pour joindre le contexte au départ, ou choisissez un modèle de chat avec clé API pour Laisser le modèle décider.</translation>
+      <source>ChatGPT Plus/Pro (your subscription) cannot use live context tools here. Use On to attach context up front, or choose an API-key Chat model for Let model decide.</source>
+      <translation>ChatGPT Plus/Pro (votre abonnement) ne peut pas utiliser les outils de contexte en direct ici. Utilisez Activé pour joindre le contexte au départ, ou choisissez un modèle de chat avec clé API pour Laisser le modèle décider.</translation>
     </message>
     <message>
       <source>Checking status...</source>
@@ -867,8 +867,8 @@ Laisser le modèle décider — expose la recherche web et les outils de lecture
       <translation>Annulez l'installation avant de fermer cette fenêtre.</translation>
     </message>
     <message>
-      <source>ChatGPT Plus/Pro (OAuth subscription)</source>
-      <translation>ChatGPT Plus/Pro (abonnement OAuth)</translation>
+      <source>ChatGPT Plus/Pro (your subscription)</source>
+      <translation>ChatGPT Plus/Pro (votre abonnement)</translation>
     </message>
     <message>
       <source>OpenAI API (API key billing)</source>
@@ -5343,8 +5343,8 @@ Continuer ?</translation>
       <translation>connectez-vous d'abord</translation>
     </message>
     <message>
-      <source>sign in to GitHub or add a Copilot token first</source>
-      <translation>connectez-vous à GitHub ou ajoutez d'abord un jeton Copilot</translation>
+      <source>sign in to GitHub first</source>
+      <translation>connectez-vous d’abord à GitHub</translation>
     </message>
     <message>
       <source>{count} matching pages.</source>
@@ -6932,5 +6932,13 @@ OpenWand se fermera pour terminer la réinitialisation. Rouvrez-le ensuite pour 
     <message><source>English (British)</source><translation>Anglais (britannique)</translation></message>
     <message><source>Portuguese (Brazilian)</source><translation>Portugais (brésilien)</translation></message>
     <message><source>The AI didn't write an answer. Try asking again.</source><translation>L’IA n’a pas écrit de réponse. Posez à nouveau votre question.</translation></message>
+    <message><source>Install Codex CLI</source><translation>Installer Codex CLI</translation></message>
+    <message><source>Install Claude Code</source><translation>Installer Claude Code</translation></message>
+    <message><source>Codex CLI is not installed. Click Install Codex CLI.</source><translation>Codex CLI n’est pas installé. Cliquez sur « Installer Codex CLI ».</translation></message>
+    <message><source>Claude Code is not installed. Click Install Claude Code.</source><translation>Claude Code n’est pas installé. Cliquez sur « Installer Claude Code ».</translation></message>
+    <message><source>Installing in the terminal window. You can sign in here when it finishes.</source><translation>Installation en cours dans la fenêtre du terminal. Vous pourrez vous connecter ici une fois terminée.</translation></message>
+    <message><source>Could not open a terminal for the installation.</source><translation>Impossible d’ouvrir un terminal pour l’installation.</translation></message>
+    <message><source>ChatGPT needs the Codex CLI, which is not installed. Open Settings &gt; General and click Install Codex CLI.</source><translation>ChatGPT a besoin de Codex CLI, qui n’est pas installé. Ouvrez Paramètres &gt; Général et cliquez sur « Installer Codex CLI ».</translation></message>
+    <message><source>Claude Agent needs Claude Code, which is not installed. Open Settings &gt; General and click Install Claude Code.</source><translation>Claude Agent a besoin de Claude Code, qui n’est pas installé. Ouvrez Paramètres &gt; Général et cliquez sur « Installer Claude Code ».</translation></message>
   </context>
 </TS>

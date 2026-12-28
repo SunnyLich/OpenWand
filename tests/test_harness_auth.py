@@ -91,3 +91,42 @@ def test_codex_login_environment_uses_openwand_state_overrides(monkeypatch: pyte
 
     assert auth.harness_login_environment("codex") == expected
     assert auth.harness_login_environment("claude") == {}
+
+
+@pytest.mark.parametrize(
+    ("provider", "url"),
+    [("codex", "https://chatgpt.com/codex/install"), ("claude", "https://claude.ai/install")],
+)
+def test_harness_install_command_runs_the_official_installer(
+    monkeypatch: pytest.MonkeyPatch, provider: str, url: str
+) -> None:
+    with monkeypatch.context() as patch:
+        patch.setattr(auth.os, "name", "nt")
+        windows = auth.harness_install_command(provider)
+        patch.setattr(auth.os, "name", "posix")
+        posix = auth.harness_install_command(provider)
+
+    assert windows[0] == "powershell.exe"
+    assert windows[-3:] == ["iex", "(irm", f"{url}.ps1)"]
+    # cmd.exe hosts the terminal, so nothing in the command may need quoting.
+    assert not set('"|&<>^% ') & set("".join(windows))
+    assert posix[:2] == ["bash", "-c"]
+    assert f"curl -fsSL {url}.sh" in posix[2]
+
+
+def test_codex_installer_does_not_offer_to_start_codex() -> None:
+    assert auth.harness_install_environment("codex") == {"CODEX_NON_INTERACTIVE": "1"}
+    assert auth.harness_install_environment("claude") == {}
+
+
+def test_missing_harness_status_says_what_to_click(monkeypatch: pytest.MonkeyPatch) -> None:
+    def missing(_provider: str) -> str:
+        raise RuntimeError("not found")
+
+    monkeypatch.setattr(auth, "harness_executable", missing)
+
+    status = auth.harness_login_status("codex")
+
+    assert status.available is False
+    assert status.message == "Codex CLI is not installed. Click Install Codex CLI."
+    assert auth.harness_installed("codex") is False
