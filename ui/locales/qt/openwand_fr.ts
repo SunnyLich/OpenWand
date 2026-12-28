@@ -6931,5 +6931,6 @@ OpenWand se fermera pour terminer la réinitialisation. Rouvrez-le ensuite pour 
     <message><source>English (American)</source><translation>Anglais (américain)</translation></message>
     <message><source>English (British)</source><translation>Anglais (britannique)</translation></message>
     <message><source>Portuguese (Brazilian)</source><translation>Portugais (brésilien)</translation></message>
+    <message><source>The AI didn't write an answer. Try asking again.</source><translation>L’IA n’a pas écrit de réponse. Posez à nouveau votre question.</translation></message>
   </context>
 </TS>

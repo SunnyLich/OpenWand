@@ -6935,5 +6935,6 @@ OpenWand 將關閉以完成重設。之後重新開啟即可從全新狀態開�
     <message><source>English (American)</source><translation>英語（美式）</translation></message>
     <message><source>English (British)</source><translation>英語（英式）</translation></message>
     <message><source>Portuguese (Brazilian)</source><translation>葡萄牙語（巴西）</translation></message>
+    <message><source>The AI didn't write an answer. Try asking again.</source><translation>AI 沒有寫出回答。請再問一次。</translation></message>
   </context>
 </TS>

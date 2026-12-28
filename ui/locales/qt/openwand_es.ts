@@ -6931,5 +6931,6 @@ OpenWand se cerrará para completar el restablecimiento. Ábrelo de nuevo para e
     <message><source>English (American)</source><translation>Inglés (estadounidense)</translation></message>
     <message><source>English (British)</source><translation>Inglés (británico)</translation></message>
     <message><source>Portuguese (Brazilian)</source><translation>Portugués (brasileño)</translation></message>
+    <message><source>The AI didn't write an answer. Try asking again.</source><translation>La IA no escribió ninguna respuesta. Vuelve a preguntar.</translation></message>
   </context>
 </TS>

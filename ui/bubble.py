@@ -939,6 +939,10 @@ class SpeechBubble(QWidget):
         if response.response_error:
             self.show_notice(response.reply_text, timeout_ms=0, severity="error", literal=True)
             return
+        if response.unanswered and self._image_pixmap.isNull():
+            # Closing without a word would look like the question was lost.
+            self.show_notice(response.unanswered_text, timeout_ms=0, severity="warning", literal=True)
+            return
         self._literal_notice = False
         self._hide_timer.stop()
         self._dot_timer.stop()
@@ -1063,10 +1067,23 @@ class SpeechBubble(QWidget):
         self.raise_()
         self.update()
 
+    def reply_unspoken(self) -> bool:
+        """A reply is showing and no speech has started for it."""
+        return self._reply_chunk_count > 0 and not self._audio_started
+
+    def _unread_ms(self) -> int:
+        """Reading time for the reply words that are not highlighted yet."""
+        if self._reply_chunk_count <= 0:
+            return 0
+        unread = max(0, len(self._pending_words) - self._revealed_count)
+        return int(unread * 60_000 / self._current_reveal_wpm())
+
     def finish(self, *, flush_remaining: bool = False):
         """Called when TTS playback finishes; reveals remaining words then hides."""
         self._dot_timer.stop()
         if flush_remaining:
+            # Speech can stop partway. The words it never reached still need reading time.
+            unread_ms = self._unread_ms()
             self._revealed_count = len(self._pending_words)
             self._rewrap()
             self.update()
@@ -1074,7 +1091,7 @@ class SpeechBubble(QWidget):
             self._finishing = False
             self._reveal_mode = False
             self._timestamp_mode = False
-            self._start_hide_timer()
+            self._start_hide_timer(extra_ms=unread_ms)
             self._emit_highlight(finished=True)
             return
         if self._timestamp_mode:
@@ -1097,6 +1114,9 @@ class SpeechBubble(QWidget):
             self._finishing = True
             self._reveal_mode = False
             self._timestamp_mode = False
+            if not self._reveal_timer.isActive():
+                self._apply_reveal_speed()
+                self._reveal_timer.start()
         else:
             # All words already revealed.
             self._reveal_timer.stop()
@@ -1688,10 +1708,10 @@ class SpeechBubble(QWidget):
         """Apply reveal speed."""
         self._reveal_timer.setInterval(max(1, int(60_000 / self._current_reveal_wpm())))
 
-    def _start_hide_timer(self, delay_ms: int | None = None) -> None:
+    def _start_hide_timer(self, delay_ms: int | None = None, *, extra_ms: int = 0) -> None:
         """Start hide timer."""
         self._hiding_reply = delay_ms is None
-        interval = max(1, int(self._hide_delay_ms() if delay_ms is None else delay_ms))
+        interval = max(1, int(self._hide_delay_ms() if delay_ms is None else delay_ms) + int(extra_ms))
         self._hide_timer.setInterval(interval)
         if self._user_engaged:
             self._auto_hide_pending_ms = None

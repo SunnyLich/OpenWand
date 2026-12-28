@@ -4022,13 +4022,18 @@ class QtProtocolHost:
         whole reply slamming in the moment the LLM finishes streaming.
         """
         response = getattr(self, "_reply_response", None)
-        if response is not None and response.response_error:
+        if response is not None and (response.response_error or response.unanswered):
             return {"done": True, "shared": True}
+        if response is not None and not response.terminal:
+            # Speech for a progress line or an early sentence ended (or failed) while
+            # the model is still working. The turn closes the bubble when it ends.
+            return {"done": False, "shared": True}
         if bool(getattr(self, "_suppress_prompt_bubble", False)):
             self._suppress_prompt_bubble = False
             return {"done": True, "suppressed": True}
         bubble = self._ensure_bubble()
-        bubble.finish(flush_remaining=bool(flush))
+        # Without speech nobody has heard the reply: leave time to read it.
+        bubble.finish(flush_remaining=bool(flush) and not bubble.reply_unspoken())
         return {"done": True}
 
     @staticmethod
@@ -4666,6 +4671,10 @@ class QtProtocolHost:
         if guiding and (in_panel or getattr(self, "_screen_guide_bubble_hidden", False)):
             return
         bubble = self._ensure_bubble()
+        if guiding and response.unanswered:
+            # The guide on the screen is the answer.
+            bubble.hide()
+            return
         if guiding:
             bubble.hold_reply(True)
         bubble.sync_response(response)

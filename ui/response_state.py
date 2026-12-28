@@ -41,6 +41,21 @@ class ResponseState:
     def terminal(self) -> bool:
         return self.phase != "streaming"
 
+    @property
+    def unanswered(self) -> bool:
+        """The turn ended normally, but the model wrote nothing the user can read."""
+        return self.phase == "completed" and not self.reply_text.strip() and not self.attachments
+
+    @property
+    def unanswered_text(self) -> str:
+        text = t("The AI didn't write an answer. Try asking again.")
+        return text + self._kept_work_text()
+
+    def _kept_work_text(self) -> str:
+        if not any(activity.get("local_work") for activity in self.activities):
+            return ""
+        return "\n\n" + t("Completed file operations were kept. Check the file before repeating this request.")
+
     def subscribe(self, callback: Callable) -> Callable:
         self._subscribers.append(callback)
 
@@ -141,9 +156,7 @@ class ResponseState:
         self.provider_error = normalize(payload)
         self.response_error = True
         self.annotations = []
-        message = error_text(self.provider_error)
-        if any(activity.get("local_work") for activity in self.activities):
-            message += "\n\n" + t("Completed file operations were kept. Check the file before repeating this request.")
+        message = error_text(self.provider_error) + self._kept_work_text()
         text = ("\n\n" if self.reply_text else "") + message
         self.text += text
         self._append(text, False)

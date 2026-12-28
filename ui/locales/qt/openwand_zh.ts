@@ -6931,5 +6931,6 @@ OpenWand 将关闭以完成重置。之后重新打开即可从全新状态开�
     <message><source>English (American)</source><translation>英语（美式）</translation></message>
     <message><source>English (British)</source><translation>英语（英式）</translation></message>
     <message><source>Portuguese (Brazilian)</source><translation>葡萄牙语（巴西）</translation></message>
+    <message><source>The AI didn't write an answer. Try asking again.</source><translation>AI 没有写出回答。请再问一次。</translation></message>
   </context>
 </TS>

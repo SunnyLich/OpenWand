@@ -2139,3 +2139,15 @@ def test_active_history_includes_context_and_attachment_refs() -> None:
     assert history["context"] == "Original ambient context"
     assert history["history"][0]["attachments"] == [attachment]
     assert "image_base64" not in history["history"][0]
+
+
+def test_a_screen_guide_is_not_covered_by_a_missing_answer_notice() -> None:
+    from ui.response_state import ResponseState
+
+    host, bubble, _checked = _guided_host()
+    response = ResponseState()
+    host._bind_reply_response(response)
+    drawn = len(bubble.shown)
+    response.finish()
+    assert response.unanswered
+    assert len(bubble.shown) == drawn and bubble.hidden == 1

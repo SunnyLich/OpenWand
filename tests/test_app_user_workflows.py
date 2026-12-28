@@ -528,7 +528,11 @@ def test_finishing_overlay_turn_clears_waiting_and_preserves_partial(shared_chat
     assert response.phase == ("cancelled" if cancelled else "completed") and response.status == ""
     assert window._send_btn.isEnabled() and not window._streaming
     assert host._external_reply_stream is None
-    assert bubble._full_text == partial
+    if partial or cancelled:
+        assert bubble._full_text == partial
+    else:
+        # A turn that ends without an answer says so instead of closing.
+        assert bubble._full_text == response.unanswered_text and bubble.isVisible()
     if partial:
         assert host._all_conversations[0]["messages"][-1]["content"] == partial
     else:

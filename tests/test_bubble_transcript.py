@@ -1908,3 +1908,106 @@ def test_multiple_generated_images_are_navigable_and_clear_together(tmp_path):
     finally:
         bubble.close()
         app.processEvents()
+
+
+def _reply_bubble(monkeypatch):
+    """A real bubble following a real reply, with the default reading speed and closing delay."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    import config
+    from runtime.workers.ui_host import QtProtocolHost
+    from ui.bubble import SpeechBubble
+    from ui.response_state import ResponseState
+
+    app = QApplication.instance() or QApplication(sys.argv)
+    monkeypatch.setattr(config, "BUBBLE_HIDE_DELAY_MS", 3500)
+    monkeypatch.setattr(config, "BUBBLE_REVEAL_WPM", 170)
+    host = QtProtocolHost.__new__(QtProtocolHost)
+    host._bubble = bubble = SpeechBubble()
+    host._ensure_bubble = lambda: bubble  # type: ignore[method-assign]
+    response = ResponseState()
+    host._bind_reply_response(response)
+    response.feed({"text": "Waiting for model...", "is_progress": True})
+    assert bubble.isVisible()
+    return app, host, bubble, response
+
+
+@pytest.mark.parametrize("chunk", [None, "\n", {"text": "Looking at the image", "is_thought": True}])
+def test_a_reply_without_an_answer_says_so_and_stays_open(monkeypatch, chunk):
+    app, host, bubble, response = _reply_bubble(monkeypatch)
+    try:
+        if chunk is not None:
+            response.feed(chunk)
+        response.set_final("")
+        response.finish()
+        host._reply_done()
+        assert bubble.isVisible()
+        assert "Try asking again" in bubble._full_text
+        assert not bubble._hide_timer.isActive()
+    finally:
+        bubble.close()
+        app.processEvents()
+
+
+def test_a_cancelled_reply_still_closes_quietly(monkeypatch):
+    app, _host, bubble, response = _reply_bubble(monkeypatch)
+    try:
+        response.finish(cancelled=True)
+        assert not bubble.isVisible()
+    finally:
+        bubble.close()
+        app.processEvents()
+
+
+def test_failed_speech_does_not_close_the_bubble_while_the_model_works(monkeypatch):
+    app, host, bubble, response = _reply_bubble(monkeypatch)
+    try:
+        assert host._reply_done()["done"] is False
+        assert bubble.isVisible() and not bubble._hide_timer.isActive()
+
+        response.feed("The answer.")
+        response.finish()
+        assert bubble._finishing  # closes once it has been read
+    finally:
+        bubble.close()
+        app.processEvents()
+
+
+def test_a_reply_nobody_heard_stays_until_it_can_be_read(monkeypatch):
+    app, host, bubble, response = _reply_bubble(monkeypatch)
+    words = 40
+    try:
+        response.feed(" ".join(["word"] * words))
+        response.finish()
+        host._reply_done()  # speech failed: nothing was read aloud
+        assert not bubble._hide_timer.isActive()
+        assert bubble._reveal_timer.isActive()
+        for _ in range(words):
+            bubble._on_reveal_timer()
+        assert bubble._hide_timer.isActive()
+        assert bubble._hide_timer.interval() == 3500
+    finally:
+        bubble.close()
+        app.processEvents()
+
+
+def test_speech_that_stops_partway_leaves_time_for_the_rest(monkeypatch):
+    app, host, bubble, response = _reply_bubble(monkeypatch)
+    try:
+        response.feed(" ".join(["word"] * 40))
+        response.finish()
+        bubble.start_word_reveal()
+        for _ in range(6):
+            bubble._on_reveal_timer()
+        host._reply_done()
+        assert bubble._hide_timer.interval() == 3500 + 34 * 60_000 // 170
+
+        # A reply that was read to the end closes after the usual delay.
+        bubble._revealed_count = len(bubble._pending_words)
+        host._reply_done()
+        assert bubble._hide_timer.interval() == 3500
+    finally:
+        bubble.close()
+        app.processEvents()
