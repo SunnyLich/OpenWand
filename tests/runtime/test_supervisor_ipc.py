@@ -1594,6 +1594,7 @@ def test_an_open_approval_goes_when_its_answer_is_over(tmp_path, configured_work
         deadline = time.monotonic() + 10
         while not bubble_asks() and time.monotonic() < deadline:
             time.sleep(0.05)
+        ui.call("ui.reply.notice", {"text": "Something else happened"}, timeout=5)
         assert bubble_asks()
 
         started = time.monotonic()

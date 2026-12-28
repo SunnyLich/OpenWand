@@ -1069,7 +1069,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 22
+      "node_count": 25
     },
     {
       "path": "tests/test_agent_run_log_parser.py",
@@ -3162,7 +3162,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 10
+      "node_count": 11
     },
     {
       "path": "tests/test_stt_macos_safety.py",

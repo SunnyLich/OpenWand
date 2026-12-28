@@ -601,12 +601,11 @@ class IconOverlay(QMainWindow):
         on_approve=None,
         on_feedback=None,
         on_decline=None,
-        close_stops: bool = False,
+        still_asks: Callable[[], bool] | None = None,
     ) -> dict:
         """Raise the icon and show an agent approval notice bubble.
 
-        ``close_stops``: this asks for the running answer, so closing the bubble stops that
-        answer, as it does at any other moment.
+        ``still_asks``: given if the running answer waits for this, see ``SpeechBubble.show_notice``.
         """
         if hasattr(self, "_icon_hide_timer"):
             self._icon_hide_timer.stop()
@@ -627,7 +626,7 @@ class IconOverlay(QMainWindow):
                 actions.append((t("Decline"), on_decline))
             self._run_bubble_after_icon(
                 lambda: self._bubble.show_notice(
-                    text, timeout_ms=timeout, actions=actions, cancel_on_close=close_stops,
+                    text, timeout_ms=timeout, actions=actions, still_asks=still_asks,
                 )
             )
             shown = True

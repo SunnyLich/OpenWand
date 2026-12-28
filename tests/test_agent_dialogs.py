@@ -140,32 +140,98 @@ def test_the_chat_shows_a_waiting_request_whenever_it_opens(qapp, monkeypatch, o
         qapp.processEvents()
 
 
-@pytest.mark.parametrize("close_stops", [True, False], ids=["for the running answer", "for an agent run"])
-def test_closing_the_bubble_stops_the_answer_that_asks(qapp, close_stops: bool) -> None:
-    """An agent run has a window of its own for its approvals, so there the bubble is only a notice."""
+@pytest.fixture
+def bubble(qapp):
+    from ui.bubble import SpeechBubble
+
+    bubble = SpeechBubble()
+    yield bubble
+    bubble.close()
+    bubble.deleteLater()
+    qapp.processEvents()
+
+
+def _click(bubble, rect) -> None:
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
 
-    from ui.bubble import SpeechBubble
+    QTest.mouseClick(bubble, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, rect.center())
 
+
+def _ask_in_bubble(bubble, still_asks, text: str = "Run this command?", approve=lambda: None) -> None:
+    bubble.show_notice(
+        text, timeout_ms=0, still_asks=still_asks, actions=[("Approve", approve), ("Decline", lambda: None)],
+    )
+
+
+@pytest.mark.parametrize("still_asks", [lambda: True, None], ids=["for the running answer", "for an agent run"])
+def test_closing_the_bubble_stops_the_answer_that_asks(bubble, still_asks) -> None:
+    """An agent run has a window of its own for its approvals, so there the bubble is only a notice."""
     stopped = []
-    bubble = SpeechBubble()
-    try:
-        bubble.set_stop_callback(lambda: stopped.append(True))
-        bubble.show_notice(
-            "Run this command?", timeout_ms=0, cancel_on_close=close_stops,
-            actions=[("Approve", lambda: None), ("Decline", lambda: None)],
-        )
-        QTest.mouseClick(
-            bubble, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, bubble._close_rect().center(),
-        )
-        qapp.processEvents()
-        assert stopped == ([True] if close_stops else [])
-        assert not bubble.isVisible()
-    finally:
-        bubble.close()
-        bubble.deleteLater()
-        qapp.processEvents()
+    bubble.set_stop_callback(lambda: stopped.append(True))
+    _ask_in_bubble(bubble, still_asks)
+
+    _click(bubble, bubble._close_rect())
+
+    assert stopped == ([True] if still_asks else [])
+    assert not bubble.isVisible()
+
+
+def _everything_else_that_changes_a_bubble(bubble) -> None:
+    from ui.response_state import ResponseState
+
+    bubble.show_progress("Using tools...")
+    bubble.show_transcript("what the user said")
+    bubble.show_listening()
+    bubble.start_thinking()
+    bubble.start_word_reveal()
+    bubble.sync_response(ResponseState())
+    bubble.set_live_mode(True)
+    bubble.set_live_mode(False)
+    bubble.clear()
+    bubble.append_chunk("Written meanwhile.")
+    bubble.finish(flush_remaining=True)
+
+
+def test_nothing_takes_the_place_of_a_question_in_the_bubble(bubble) -> None:
+    """A notice in its place left no buttons, and its X closed the notice instead of stopping the answer."""
+    waits = ["for the user"]
+    _ask_in_bubble(bubble, lambda: bool(waits), approve=waits.clear)
+
+    _everything_else_that_changes_a_bubble(bubble)
+    assert bubble._full_text == "Run this command?" and bubble.isVisible()
+    assert [label for label, _action in bubble._notice_actions] == ["Approve", "Decline"]
+
+    _click(bubble, bubble._action_rects[0])
+    assert bubble._full_text == "Written meanwhile."
+
+
+def test_a_second_question_waits_for_the_first(bubble) -> None:
+    first, second, third = [True], [True], [True]
+    _ask_in_bubble(bubble, lambda: first[0], "First?")
+    _ask_in_bubble(bubble, lambda: second[0], "Second?")
+    _ask_in_bubble(bubble, lambda: third[0], "Third?")
+    bubble.append_chunk("Written meanwhile.")
+
+    second[0] = False  # decided in the chat window before its turn came
+    first[0] = False
+    bubble.show_held_back()
+    assert bubble._full_text == "Third?"
+
+    third[0] = False
+    bubble.show_held_back()
+    assert bubble._full_text.endswith("Written meanwhile.")
+
+
+def test_words_still_being_spoken_do_not_end_up_in_a_question(bubble) -> None:
+    from PySide6.QtTest import QTest
+
+    bubble.append_chunk("I will create it")
+    bubble.start_word_reveal()
+    bubble.schedule_words(["I", "will", "create", "it"], [0, 60, 120, 180])
+    _ask_in_bubble(bubble, lambda: True)
+    QTest.qWait(400)
+    assert bubble._full_text == "Run this command?"
 
 
 COLOURS = [{"label": "Blue & green", "description": "Like the sea"}, {"label": "Red", "description": "Like a rose"}]

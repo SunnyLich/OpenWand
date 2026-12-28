@@ -5074,6 +5074,7 @@ class QtProtocolHost:
                         bubble.start_thinking()
                     else:
                         bubble.clear()
+                    bubble.show_held_back()
                 except Exception:
                     pass
             if loop is not None:
@@ -5112,6 +5113,7 @@ class QtProtocolHost:
         bubble_result = self._live_file_approval_bubble(
             dict(params),
             text.for_bubble(),
+            still_asks=lambda: not state["done"],
             on_decision=lambda value, feedback="": finish("bubble", bool(value), str(feedback or "")),
             on_feedback=show_chat_panel,
         )
@@ -5437,6 +5439,7 @@ class QtProtocolHost:
         request: dict[str, Any],
         text: str,
         *,
+        still_asks: Callable[[], bool],
         on_decision=None,
         on_feedback=None,
     ) -> dict[str, Any]:
@@ -5482,7 +5485,7 @@ class QtProtocolHost:
             on_approve=lambda: finish(True),
             on_feedback=request_changes,
             on_decline=lambda: finish(False),
-            close_stops=True,
+            still_asks=still_asks,
         )
         if not isinstance(result, dict) or not result.get("actionable"):
             return {"shown": False, "approved": False}

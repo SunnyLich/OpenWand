@@ -8,10 +8,12 @@ Auto-hides a few seconds after the response finishes.
 from __future__ import annotations
 
 import base64
+import functools
 import html
 import logging
 import re
 from collections.abc import Callable
+from typing import Any
 
 from PySide6.QtCore import QElapsedTimer, QRect, Qt, QTimer
 from PySide6.QtGui import (
@@ -264,6 +266,19 @@ class _BubbleTextView(QTextBrowser):
         return ""
 
 
+def _after_question(show: Callable[..., Any]) -> Callable[..., Any]:
+    """Hold a change of the bubble back while the bubble asks the user something."""
+
+    @functools.wraps(show)
+    def show_or_hold_back(self: SpeechBubble, *args: Any, **kwargs: Any) -> Any:
+        if self._still_asks is None or not self._still_asks():
+            return show(self, *args, **kwargs)
+        self._held_back.append(functools.partial(show_or_hold_back, self, *args, **kwargs))
+        return True
+
+    return show_or_hold_back
+
+
 class SpeechBubble(QWidget):
     """Compact always-on-top widget that streams LLM text next to the icon."""
 
@@ -424,6 +439,8 @@ class SpeechBubble(QWidget):
         self._stop_callback = None        # called when the user clicks the close/stop affordance
         self._anchor_callback = None      # called on show() to re-anchor next to the icon
         self._close_cancels = True        # False for informational notices that only dismiss UI
+        self._still_asks = None           # says whether the question in the bubble waits for the user
+        self._held_back: list[Callable[[], object]] = []  # what came in while it did
 
     # ------------------------------------------------------------------
     # Drag API
@@ -643,8 +660,10 @@ class SpeechBubble(QWidget):
                 self._action_pressed = -1
                 if should_trigger and action_idx < len(self._notice_actions):
                     callback = self._notice_actions[action_idx][1]
+                    self._still_asks = None
                     self.start_thinking()
                     self._invoke_runtime_callback("notice action", callback)
+                    self.show_held_back()
                 event.accept()
                 self.update()
                 return
@@ -654,6 +673,7 @@ class SpeechBubble(QWidget):
                 if should_stop:
                     if self._close_cancels and self._stop_callback:
                         self._invoke_runtime_callback("stop", self._stop_callback)
+                    self._still_asks = None
                     self.clear()
                 event.accept()
                 self.update()
@@ -751,6 +771,7 @@ class SpeechBubble(QWidget):
         self._schedule_scroll_snap()
         event.accept()
 
+    @_after_question
     def show_listening(self, text: str | None = None):
         """Show a static status indicator while the app waits for user input."""
         self._reset_user_engagement()
@@ -789,6 +810,7 @@ class SpeechBubble(QWidget):
         self.raise_()
         self.update()
 
+    @_after_question
     def start_thinking(self):
         """Show animated dots while waiting for the first LLM token."""
         self._reset_user_engagement()
@@ -827,6 +849,7 @@ class SpeechBubble(QWidget):
         self.raise_()
         self.update()
 
+    @_after_question
     def start_word_reveal(self):
         """Start revealing buffered words at speech rate (called when audio begins)."""
         self._thinking = False
@@ -862,6 +885,7 @@ class SpeechBubble(QWidget):
         self.show()
         self.update()
 
+    @_after_question
     def start_speech_tracking(self) -> None:
         """Anchor visible text to the upcoming spoken position before audio starts."""
         if self._thinking or self._transcript_preview:
@@ -870,6 +894,7 @@ class SpeechBubble(QWidget):
         self._apply_visible_lines()
         self.update()
 
+    @_after_question
     def schedule_words(self, words: list, start_ms: list):
         """
         Cartesia timestamp-driven reveal. Cancels the WPM fallback timer and
@@ -927,6 +952,7 @@ class SpeechBubble(QWidget):
         else:
             self._emit_highlight(finished=False)
 
+    @_after_question
     def sync_response(self, response):
         """Project Chat's turn without parsing or maintaining another transcript."""
         previous = getattr(self, "_response_state", None)
@@ -977,6 +1003,7 @@ class SpeechBubble(QWidget):
         if response.terminal and (first or previous_phase != response.phase):
             self.finish(flush_remaining=False)
 
+    @_after_question
     def append_chunk(self, chunk: str, is_thought: bool = False, annotations: object = None):
         """Buffer incoming LLM chunk. Starts WPM reveal on first token if not already active."""
         if not isinstance(chunk, str) or not chunk:
@@ -1078,6 +1105,7 @@ class SpeechBubble(QWidget):
         unread = max(0, len(self._pending_words) - self._revealed_count)
         return int(unread * 60_000 / self._current_reveal_wpm())
 
+    @_after_question
     def finish(self, *, flush_remaining: bool = False):
         """Called when TTS playback finishes; reveals remaining words then hides."""
         self._dot_timer.stop()
@@ -1125,6 +1153,7 @@ class SpeechBubble(QWidget):
             self._start_hide_timer()
             self._emit_highlight(finished=True)
 
+    @_after_question
     def show_images(self, images: list[str]) -> bool:
         """Keep every image accessible in a bounded, navigable preview."""
         pixmaps = []
@@ -1189,6 +1218,7 @@ class SpeechBubble(QWidget):
         self.update()
         return True
 
+    @_after_question
     def clear(self):
         """Hard reset — hide immediately."""
         self._literal_notice = False
@@ -1237,6 +1267,7 @@ class SpeechBubble(QWidget):
         self._sync_text_view()
         self.hide()
 
+    @_after_question
     def set_live_mode(self, active: bool) -> None:
         """Enter/leave live voice caption mode.
 
@@ -1257,6 +1288,7 @@ class SpeechBubble(QWidget):
         self._resume_auto_hide()
         self.finish(flush_remaining=True)
 
+    @_after_question
     def show_live_ready(self) -> None:
         """Show a one-time hint that the live conversation is connected.
 
@@ -1269,6 +1301,7 @@ class SpeechBubble(QWidget):
         self._live_ready_shown = True
         self.append_live_transcript("", t("Live voice is ready - speak anytime."))
 
+    @_after_question
     def append_live_transcript(self, role: str, text: str) -> None:
         """Append one live-caption fragment, labelling speaker changes.
 
@@ -1289,6 +1322,7 @@ class SpeechBubble(QWidget):
         self._rewrap()
         self.update()
 
+    @_after_question
     def show_notice(
         self,
         text: str,
@@ -1297,18 +1331,32 @@ class SpeechBubble(QWidget):
         actions: list[tuple[str, Callable[[], None]]] | None = None,
         severity: str = "",
         literal: bool = False,
-        cancel_on_close: bool = False,
+        still_asks: Callable[[], bool] | None = None,
     ):
-        """Show a compact non-streaming notice next to the icon."""
+        """Show a compact non-streaming notice next to the icon.
+
+        ``still_asks`` makes it a question that the running answer waits for, and says whether
+        it does. Until then nothing takes its place, and closing the bubble stops that answer.
+        """
+        if still_asks is not None and not still_asks():
+            return
         self._show_static_text(
             text,
             timeout_ms=timeout_ms,
             actions=actions,
-            cancel_on_close=cancel_on_close,
+            cancel_on_close=still_asks is not None,
             severity=severity,
             literal=literal,
         )
+        self._still_asks = still_asks
 
+    def show_held_back(self) -> None:
+        """The user has decided: show what came in meanwhile, in its order."""
+        held_back, self._held_back = self._held_back, []
+        for show in held_back:  # after a further question, the rest is held back again
+            show()
+
+    @_after_question
     def show_transcript(self, text: str):
         """Show what push-to-talk transcription heard before the answer starts."""
         text = text.strip() if isinstance(text, str) else ""
@@ -1321,6 +1369,7 @@ class SpeechBubble(QWidget):
         """Show selected text being read aloud, with the normal stop affordance."""
         self.show_labeled_text(t("Reading"), text, timeout_ms=0, cancel_on_close=True)
 
+    @_after_question
     def show_labeled_text(
         self,
         label: str,
@@ -1342,6 +1391,7 @@ class SpeechBubble(QWidget):
             label_prefix=prefix,
         )
 
+    @_after_question
     def show_progress(self, text: str):
         """Show a transient progress status (e.g. "Using tools...").
 
@@ -1380,6 +1430,7 @@ class SpeechBubble(QWidget):
         self._reveal_mode = False
         self._finishing = False
         self._timestamp_mode = False
+        self._highlight_generation += 1  # words still being spoken belong to the text before
         self._audio_started = False
         self._speech_tracking_pending = False
         self._thinking = False
