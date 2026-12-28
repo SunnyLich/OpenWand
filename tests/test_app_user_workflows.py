@@ -130,7 +130,8 @@ def test_chat_provider_failure_is_visible_persisted_and_recoverable(qapp, isolat
     try:
         window.show()
         window._send("Update the checklist")
-        _pump_until(qapp, lambda: not window._streaming)
+        # The error ends the answer on the screen a moment before the turn is stored.
+        _pump_until(qapp, lambda: conversations[0]["messages"][-1]["role"] == "assistant")
         message = conversations[0]["messages"][-1]
         assert f"Google reported an error · {status} test_error" in message["content"]
         assert f"Original provider message {status}. <think>literal</think>" in message["content"]
