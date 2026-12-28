@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import importlib.util
 import json
 import os
@@ -393,6 +392,7 @@ def test_every_claude_control_choice_reaches_real_sdk_options(
 
     import config
     from core.harness_clients import claude
+    from core.harness_clients.converter import HarnessTurn
 
     captured: list[dict[str, object]] = []
 
@@ -401,28 +401,30 @@ def test_every_claude_control_choice_reaches_real_sdk_options(
             self.kwargs = kwargs
             captured.append(kwargs)
 
-    class PermissionResultAllow:
-        def __init__(self, **kwargs: object) -> None:
-            self.kwargs = kwargs
+    class ClaudeSDKClient:
+        def __init__(self, _options: object) -> None:
+            pass
 
-    class PermissionResultDeny(PermissionResultAllow):
-        pass
+        async def connect(self) -> None:
+            pass
 
-    async def query(**_kwargs: object):
-        yield type(
-            "ResultMessage",
-            (),
-            {"is_error": False, "result": "done", "session_id": "claude-acceptance"},
-        )()
+        async def query(self, _prompt: object) -> None:
+            pass
+
+        async def receive_response(self):
+            yield type(
+                "ResultMessage",
+                (),
+                {"is_error": False, "result": "done", "session_id": "claude-acceptance"},
+            )()
+
+        async def disconnect(self) -> None:
+            pass
 
     sdk = types.ModuleType("claude_agent_sdk")
     sdk.ClaudeAgentOptions = ClaudeAgentOptions
-    sdk.query = query
-    sdk_types = types.ModuleType("claude_agent_sdk.types")
-    sdk_types.PermissionResultAllow = PermissionResultAllow
-    sdk_types.PermissionResultDeny = PermissionResultDeny
+    sdk.ClaudeSDKClient = ClaudeSDKClient
     monkeypatch.setitem(sys.modules, "claude_agent_sdk", sdk)
-    monkeypatch.setitem(sys.modules, "claude_agent_sdk.types", sdk_types)
     monkeypatch.setattr(claude, "_claude_executable", lambda **_kwargs: "")
 
     settings: dict[str, object] = {
@@ -445,21 +447,13 @@ def test_every_claude_control_choice_reaches_real_sdk_options(
     for key, configured in settings.items():
         monkeypatch.setattr(config, key, configured, raising=False)
 
-    result = asyncio.run(
-        claude._run_async(
-            "hello",
-            session_id="",
-            cwd=tmp_path,
-            on_event=None,
-            approval_callback=lambda _request: True,
-        )
-    )
+    result = claude.run_claude("hello", HarnessTurn(), cwd=tmp_path)
     assert result.text == "done"
     options = captured[0]
     if control == "model":
         assert options.get("model") == value if value else "model" not in options
     elif control == "fast":
-        assert json.loads(str(options["settings"])) == {"fastMode": value}
+        assert json.loads(str(options["settings"]))["fastMode"] is value
     elif control == "effort":
         assert options.get("effort") == value if value else "effort" not in options
     elif control == "reasoning":

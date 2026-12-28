@@ -308,6 +308,9 @@ def test_copilot_uses_only_guarded_openwand_tools_with_current_sdk(monkeypatch):
         assert timeout == 120
         return await awaitable
     monkeypatch.setattr(copilot_client.asyncio, "wait_for", immediate)
+    async def never_stopped(awaitable):
+        return await awaitable
+    monkeypatch.setattr(copilot_client, "_until_stopped", never_stopped)
     pending = copilot_client._ask_async("Fixture plan", "test", tool_request=request(), tool_executor=Executor(), max_tool_calls=1)
     with pytest.raises(StopIteration) as finished:
         pending.send(None)

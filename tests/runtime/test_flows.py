@@ -8706,6 +8706,42 @@ def test_chat_request_inherits_first_caller_file_tools():
     assert set(params["pinned_tools"]) >= {"list_files", "read_file", "create_file", "edit_file", "write_file"}
 
 
+@pytest.mark.parametrize("how", ["stop", "new question"])
+def test_an_approval_that_comes_after_the_answer_is_over_opens_no_window(how: str):
+    """The agent may already be asking at the moment the user stops it."""
+    def ask(_params, on_event):
+        if how == "stop":
+            flow.stop_reply_bubble()
+        else:
+            flow._new_generation()
+        on_event("live_file.approval.request", {"approval_id": "late", "action": "edit_file"}, None)
+        return {"text": ""}
+
+    flow, _native, ui, _brain, _audio = make_flow(brain=FakeWorker(stream_handlers={"brain.query": ask}))
+    generation = flow._new_generation()
+
+    flow._brain_reply_call_with_events(
+        "brain.query", {}, timeout=30, generation=generation,
+        on_event=lambda _event, payload, _req_id: flow._handle_live_file_approval_request(payload),
+    )
+
+    assert ui.calls_for("ui.live_file.approval.request") == []
+
+
+def test_an_approval_nobody_answers_is_a_no_and_its_window_goes():
+    """After the wait the brain gets its answer, and no window stays behind for one it no longer takes."""
+    def nobody_there(_params):
+        raise TimeoutError("ui call timed out")
+
+    ui = FakeWorker(handlers={"ui.live_file.approval.request": nobody_there})
+    flow, _native, ui, brain, _audio = make_flow(ui=ui)
+
+    flow._handle_live_file_approval_request({"approval_id": "file-1", "action": "edit_file"})
+
+    assert ui.last_call("ui.decision.close")["params"] == {"approval_id": "file-1"}
+    assert brain.last_call("brain.live_file.approval.respond")["params"]["approved"] is False
+
+
 def test_chat_live_file_approval_routes_to_ui_and_brain():
     """Verify live file approval requests are resolved back to the brain worker."""
     def chat_stream(_params: dict[str, Any], on_event) -> dict[str, Any]:

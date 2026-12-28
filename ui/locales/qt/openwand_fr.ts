@@ -6733,7 +6733,6 @@ Cette action est irréversible. Les fichiers sources Codex et Claude Code import
     <message><source>ON</source><translation>ACTIVÉ</translation></message>
     <message><source>Rewrite</source><translation>Réécrire</translation></message>
     <message><source>MCP server request</source><translation>Requête du serveur MCP</translation></message>
-    <message><source>ChatGPT needs your input</source><translation>ChatGPT attend votre réponse</translation></message>
     <message><source>Open in browser</source><translation>Ouvrir dans le navigateur</translation></message>
     <message><source>{server} needs your input</source><translation>{server} attend votre réponse</translation></message>
     <message><source>Download installer</source><translation>Télécharger le programme d’installation</translation></message>
@@ -6940,6 +6939,18 @@ OpenWand se fermera pour terminer la réinitialisation. Rouvrez-le ensuite pour 
     <message><source>Could not open a terminal for the installation.</source><translation>Impossible d’ouvrir un terminal pour l’installation.</translation></message>
     <message><source>ChatGPT needs the Codex CLI, which is not installed. Open Settings &gt; General and click Install Codex CLI.</source><translation>ChatGPT a besoin de Codex CLI, qui n’est pas installé. Ouvrez Paramètres &gt; Général et cliquez sur « Installer Codex CLI ».</translation></message>
     <message><source>Claude Agent needs Claude Code, which is not installed. Open Settings &gt; General and click Install Claude Code.</source><translation>Claude Agent a besoin de Claude Code, qui n’est pas installé. Ouvrez Paramètres &gt; Général et cliquez sur « Installer Claude Code ».</translation></message>
+    <message><source>{name} wants to run a command.</source><translation>{name} veut exécuter une commande.</translation></message>
+    <message><source>{name} wants to change files.</source><translation>{name} veut modifier des fichiers.</translation></message>
+    <message><source>{name} wants more access.</source><translation>{name} demande davantage d'accès.</translation></message>
+    <message><source>{name} wants to use {tool}.</source><translation>{name} veut utiliser {tool}.</translation></message>
+    <message><source>{name} wants to carry out its plan.</source><translation>{name} veut mettre son plan à exécution.</translation></message>
+    <message><source>Why: {reason}</source><translation>Raison : {reason}</translation></message>
+    <message><source>Folder:</source><translation>Dossier :</translation></message>
+    <message><source>Run this command?</source><translation>Exécuter cette commande ?</translation></message>
+    <message><source>Allow this access?</source><translation>Autoriser cet accès ?</translation></message>
+    <message><source>Allow this tool?</source><translation>Autoriser cet outil ?</translation></message>
+    <message><source>Carry out this plan?</source><translation>Mettre ce plan à exécution ?</translation></message>
+    <message><source>Or type your own answer</source><translation>Ou saisissez votre propre réponse</translation></message>
     <message><source>Selection captured from the last focused app but not attached. Toggle Selection on to attach it.</source><translation>La sélection de la dernière application active a été capturée, mais pas jointe. Activez Sélection pour la joindre.</translation></message>
     <message><source>Earlier selection available but not attached (it may no longer be highlighted). Toggle Selection on to attach it.</source><translation>Une sélection antérieure est disponible, mais pas jointe (elle n’est peut-être plus en surbrillance). Activez Sélection pour la joindre.</translation></message>
   </context>

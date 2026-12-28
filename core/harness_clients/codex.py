@@ -8,19 +8,13 @@ import shutil
 import subprocess
 import threading
 from collections import deque
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 from typing import Any, TextIO
 
-from core.harness_clients.base import (
-    ApprovalCallback,
-    EventCallback,
-    HarnessEvent,
-    HarnessResult,
-    approval_allowed,
-    emit,
-    normalized_cwd,
-)
+from core.harness_clients.base import EventCallback, HarnessEvent, HarnessResult, emit, normalized_cwd
+from core.harness_clients.converter import HarnessAnswer, HarnessRequest, HarnessTurn
 from runtime import VERSION
 
 
@@ -30,6 +24,8 @@ class CodexAppServerError(RuntimeError):
 
 _APPROVAL_POLICIES = ("on-request", "unlessTrusted")
 _REASONING_SUMMARY = "detailed"
+# How long Codex gets to end a turn the user stopped, before its process is ended instead.
+_STOP_SECONDS = 5.0
 _PERSISTENT_CLIENT: _Client | None = None
 _PERSISTENT_CLIENT_LOCK = threading.RLock()
 
@@ -97,37 +93,78 @@ def _codex_environment() -> dict[str, str]:
     return environment
 
 
-def _approval_request(params: dict[str, Any], method: str, item: dict[str, Any]) -> dict[str, Any]:
-    reason = str(params.get("reason") or "ChatGPT needs permission to continue.")
+def _request_from_codex(method: str, params: dict[str, Any], item: dict[str, Any]) -> HarnessRequest | None:
+    """What Codex asks, in OpenWand's words. None for a request OpenWand doesn't know."""
+    asker = "ChatGPT"
+    reason = str(params.get("reason") or "")
     if method == "item/commandExecution/requestApproval":
-        command = params.get("command") or item.get("command") or "command"
+        network = params.get("networkApprovalContext")
+        if isinstance(network, dict):  # a running command wants to reach a host: there is no command to show
+            return HarnessRequest(
+                "permission", asker, "use the network",
+                preview=f"{network.get('protocol')}://{network.get('host')}", details={"reason": reason},
+            )
+        command = str(params.get("command") or item.get("command") or "command")
+        return HarnessRequest(
+            "command", asker, "run command",
+            path=str(params.get("cwd") or item.get("cwd") or ""),
+            preview=command,
+            details={"command": command, "reason": reason},
+        )
+    if method == "item/fileChange/requestApproval":
+        changes = [change for change in item.get("changes") or [] if isinstance(change, dict)]
+        return HarnessRequest(
+            "file_change", asker, "apply ChatGPT file changes",
+            path=", ".join(str(change["path"]) for change in changes if change.get("path")),
+            preview="\n".join(str(change["diff"]) for change in changes if change.get("diff")),
+            details={"reason": reason},
+        )
+    if method == "item/permissions/requestApproval":
+        return HarnessRequest(
+            "permission", asker, "grant ChatGPT permissions",
+            path=str(params.get("cwd") or ""),
+            preview=json.dumps(params.get("permissions") or {}, ensure_ascii=False, indent=2),
+            details={"reason": reason, "permissions": params.get("permissions")},
+        )
+    if method == "item/tool/requestUserInput":
+        return HarnessRequest(
+            "user_input", asker, "answer ChatGPT question", questions=list(params.get("questions") or []),
+        )
+    if method == "mcpServer/elicitation/request":
+        return HarnessRequest(
+            "mcp_elicitation", asker, "answer MCP server request",
+            form={
+                "server_name": str(params.get("serverName") or ""),
+                "mode": str(params.get("mode") or "form"),
+                "message": str(params.get("message") or ""),
+                "url": str(params.get("url") or ""),
+                "requested_schema": params.get("requestedSchema") or {},
+            },
+        )
+    return None
+
+
+def _answer_for_codex(method: str, params: dict[str, Any], answer: HarnessAnswer) -> dict[str, Any]:
+    """The user's answer, in Codex's words."""
+    if method == "item/permissions/requestApproval":
+        return {"permissions": (params.get("permissions") or {}) if answer.approved else {}, "scope": answer.scope}
+    if method == "item/tool/requestUserInput":
+        return {"answers": {question: {"answers": values} for question, values in answer.answers.items()}}
+    if method == "mcpServer/elicitation/request":
         return {
-            "action": "run command",
-            "path": str(params.get("cwd") or item.get("cwd") or ""),
-            "details": {"command": command, "reason": reason},
-            "diff": str(command),
+            "action": "accept" if answer.approved else "cancel" if answer.stopped else "decline",
+            "content": answer.content if answer.approved else None,
+            "_meta": answer.meta,
         }
-    changes = item.get("changes") if isinstance(item.get("changes"), list) else []
-    paths = [str(change.get("path") or "") for change in changes if isinstance(change, dict)]
-    diffs = [str(change.get("diff") or "") for change in changes if isinstance(change, dict)]
-    return {
-        "action": "apply ChatGPT file changes",
-        "path": ", ".join(path for path in paths if path),
-        "details": {"reason": reason},
-        "diff": "\n".join(diff for diff in diffs if diff),
-    }
+    return {"decision": "accept" if answer.approved else "cancel" if answer.stopped else "decline"}
 
 
 class _Client:
-    def __init__(
-        self,
-        cwd: Path,
-        on_event: EventCallback | None,
-        approval_callback: ApprovalCallback | None,
-    ) -> None:
+    def __init__(self, cwd: Path, turn: HarnessTurn) -> None:
         self.cwd = cwd
-        self.on_event = on_event
-        self.approval_callback = approval_callback
+        self.turn = turn
+        self.read_only = False
+        self._send_lock = threading.Lock()  # the user's stop is sent from another thread
         self._next_id = 1
         self._items: dict[str, dict[str, Any]] = {}
         self._reply_parts: list[str] = []
@@ -161,6 +198,10 @@ class _Client:
         if self.process.stderr is not None:
             threading.Thread(target=self._drain_stderr, args=(self.process.stderr,), daemon=True).start()
 
+    @property
+    def on_event(self) -> EventCallback | None:
+        return self.turn.on_event
+
     def _drain_stderr(self, stream: TextIO) -> None:
         for line in stream:
             value = line.strip()
@@ -180,8 +221,10 @@ class _Client:
                 self.process.kill()
 
     def send(self, message: dict[str, Any]) -> None:
-        self.stdin.write(json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n")
-        self.stdin.flush()
+        line = json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n"
+        with self._send_lock:
+            self.stdin.write(line)
+            self.stdin.flush()
 
     def request(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         request_id = self._next_id
@@ -387,83 +430,24 @@ class _Client:
         if method == "item/tool/call":
             self._answer_dynamic_tool(request_id, params)
             return
-        item_id = str(params.get("itemId") or "")
-        item = self._items.get(item_id, {})
-        if method in {"item/commandExecution/requestApproval", "item/fileChange/requestApproval"}:
-            allowed = False
-            if self.approval_callback is not None:
-                allowed = approval_allowed(self.approval_callback(_approval_request(params, method, item)))
-            self.send({"id": request_id, "result": {"decision": "accept" if allowed else "decline"}})
+        request = _request_from_codex(method, params, self._items.get(str(params.get("itemId") or ""), {}))
+        if request is None:
+            self.send({"id": request_id, "error": {"code": -32601, "message": f"Unsupported request: {method}"}})
             return
-        if method == "item/permissions/requestApproval":
-            response: bool | dict[str, Any] = False
-            if self.approval_callback is not None:
-                response = self.approval_callback({
-                    "kind": "permission",
-                    "action": "grant ChatGPT permissions",
-                    "path": str(params.get("cwd") or ""),
-                    "details": {"reason": params.get("reason"), "permissions": params.get("permissions")},
-                })
-            allowed = approval_allowed(response)
-            scope = str(response.get("scope") or "turn") if isinstance(response, dict) else "turn"
-            result = {
-                "permissions": (params.get("permissions") or {}) if allowed else {},
-                "scope": scope if scope in {"turn", "session"} else "turn",
-            }
-            self.send({"id": request_id, "result": result})
-            return
-        if method == "item/tool/requestUserInput":
-            response: dict[str, Any] = {}
-            if self.approval_callback is not None:
-                raw = self.approval_callback({
-                    "kind": "user_input",
-                    "action": "answer ChatGPT question",
-                    "questions": list(params.get("questions") or []),
-                    "details": {
-                        "thread_id": params.get("threadId"),
-                        "turn_id": params.get("turnId"),
-                        "item_id": params.get("itemId"),
-                        "auto_resolution_ms": params.get("autoResolutionMs"),
-                    },
-                })
-                if isinstance(raw, dict):
-                    response = raw
-            answers = response.get("answers") if isinstance(response.get("answers"), dict) else {}
-            self.send({"id": request_id, "result": {"answers": answers}})
-            return
-        if method == "mcpServer/elicitation/request":
-            response: dict[str, Any] = {}
-            if self.approval_callback is not None:
-                raw = self.approval_callback({
-                    "kind": "mcp_elicitation",
-                    "action": "answer MCP server request",
-                    "server_name": str(params.get("serverName") or ""),
-                    "mode": str(params.get("mode") or "form"),
-                    "message": str(params.get("message") or ""),
-                    "url": str(params.get("url") or ""),
-                    "requested_schema": params.get("requestedSchema") or {},
-                    "details": {
-                        "thread_id": params.get("threadId"),
-                        "turn_id": params.get("turnId"),
-                        "elicitation_id": params.get("elicitationId"),
-                        "_meta": params.get("_meta"),
-                    },
-                })
-                if isinstance(raw, dict):
-                    response = raw
-            action = str(response.get("action") or ("accept" if response.get("approved") else "decline"))
-            if action not in {"accept", "decline", "cancel"}:
-                action = "decline"
+        answer = self.turn.ask(request, read_only=self.read_only)
+        if answer.feedback and params.get("turnId"):
+            # Codex's answer to a request has no room for what the user wants instead.
+            # Said first, it reaches the model together with the no.
             self.send({
-                "id": request_id,
-                "result": {
-                    "action": action,
-                    "content": response.get("content") if action == "accept" else None,
-                    "_meta": response.get("_meta"),
+                "method": "turn/steer",
+                "id": "openwand-feedback",
+                "params": {
+                    "threadId": params.get("threadId"),
+                    "expectedTurnId": params["turnId"],
+                    "input": [{"type": "text", "text": answer.feedback}],
                 },
             })
-            return
-        self.send({"id": request_id, "error": {"code": -32601, "message": f"Unsupported request: {method}"}})
+        self.send({"id": request_id, "result": _answer_for_codex(method, params, answer)})
 
     def _answer_dynamic_tool(self, request_id: object, params: dict[str, Any]) -> None:
         """Run OpenWand's screen guide for Codex and send the result back.
@@ -480,7 +464,7 @@ class _Client:
                 arguments = json.loads(arguments)
             except ValueError:
                 arguments = {}
-        callback = getattr(self, "screen_guide_callback", None)
+        callback = self.turn.screen_guide
         success = False
         if str(params.get("tool") or "") != screen_guide.TOOL_NAME or callback is None:
             outcome: dict[str, Any] = {"status": "unavailable", "message": "This tool isn't available in this turn."}
@@ -525,13 +509,9 @@ def _client_alive(client: _Client | None) -> bool:
         return False
 
 
-def _initialize_client(
-    workdir: Path,
-    on_event: EventCallback | None,
-    approval_callback: ApprovalCallback | None,
-) -> _Client:
+def _initialize_client(workdir: Path, turn: HarnessTurn) -> _Client:
     """Start and initialize one reusable Codex app-server."""
-    client = _Client(workdir, on_event, approval_callback)
+    client = _Client(workdir, turn)
     try:
         client.request("initialize", {
             "clientInfo": {"name": "openwand", "title": "OpenWand", "version": VERSION},
@@ -550,11 +530,7 @@ def _initialize_client(
         raise
 
 
-def _persistent_client(
-    workdir: Path,
-    on_event: EventCallback | None,
-    approval_callback: ApprovalCallback | None,
-) -> tuple[_Client, bool]:
+def _persistent_client(workdir: Path, turn: HarnessTurn) -> tuple[_Client, bool]:
     """Return the OpenWand-lifetime app-server, creating it when necessary.
 
     The caller must hold ``_PERSISTENT_CLIENT_LOCK`` for the complete turn;
@@ -564,12 +540,11 @@ def _persistent_client(
     global _PERSISTENT_CLIENT
     if _client_alive(_PERSISTENT_CLIENT):
         assert _PERSISTENT_CLIENT is not None
-        _PERSISTENT_CLIENT.on_event = on_event
-        _PERSISTENT_CLIENT.approval_callback = approval_callback
+        _PERSISTENT_CLIENT.turn = turn
         return _PERSISTENT_CLIENT, False
     if _PERSISTENT_CLIENT is not None:
         _PERSISTENT_CLIENT.close()
-    _PERSISTENT_CLIENT = _initialize_client(workdir, on_event, approval_callback)
+    _PERSISTENT_CLIENT = _initialize_client(workdir, turn)
     return _PERSISTENT_CLIENT, True
 
 
@@ -586,7 +561,7 @@ def prewarm_codex(cwd: str | Path | None = None) -> dict[str, Any]:
     """Start Codex's reusable app-server before the first user prompt."""
     workdir = normalized_cwd(cwd)
     with _PERSISTENT_CLIENT_LOCK:
-        client, created = _persistent_client(workdir, None, None)
+        client, created = _persistent_client(workdir, HarnessTurn())
         return {
             "ready": True,
             "cached": not created,
@@ -748,28 +723,57 @@ def _capability_snapshot(client: _Client, thread_id: str, workdir: Path) -> None
             attachment=payload,
         )
     )
+
+
+@contextmanager
+def _ended_by_stop(client: _Client) -> Iterator[Callable[[str, str], None]]:
+    """While this is open, the user's stop ends Codex's turn, or Codex itself when it doesn't react.
+
+    Yields a function that must be told the thread and the turn as soon as they are known.
+    """
+    running: dict[str, str] = {}
+    over = threading.Event()
+
+    def interrupt() -> None:
+        if running:
+            with suppress(OSError, ValueError):  # Codex may be gone already
+                client.send({"method": "turn/interrupt", "id": "openwand-stop", "params": running})
+
+    def stop() -> None:
+        interrupt()
+        if not over.wait(_STOP_SECONDS):
+            client.process.kill()
+
+    def turn_started(thread_id: str, turn_id: str) -> None:
+        running.update(threadId=thread_id, turnId=turn_id)
+        if client.turn.stop.stopped:  # it came while the turn was starting
+            interrupt()
+
+    release = client.turn.stop.on_stop(lambda: threading.Thread(target=stop, daemon=True).start())
+    try:
+        yield turn_started
+    finally:
+        over.set()
+        release()
+
+
 def run_codex(
     prompt: str,
+    turn: HarnessTurn,
     *,
     model: str | None = None,
     session_id: str = "",
     cwd: str | Path | None = None,
-    on_event: EventCallback | None = None,
-    approval_callback: ApprovalCallback | None = None,
-    images: Sequence[str] = (),
-    screen_guide_callback: Callable[[dict], object] | None = None,
-    screen_guide_apps: Sequence[str] = (),
 ) -> HarnessResult:
     """Run one prompt through a local Codex app-server process.
 
-    With ``screen_guide_callback`` the thread gets OpenWand's screen guide as
-    a dynamic tool (an experimental app-server API, already enabled at
-    initialize).
+    With a screen guide the thread gets it as a dynamic tool (an experimental
+    app-server API, already enabled at initialize).
 
-    ``images`` are local files attached to this turn's input. Codex embeds
-    their bytes into the thread when the turn starts, so callers may delete
-    the files once this returns.
+    Codex embeds the turn's images into the thread when the turn starts, so
+    callers may delete the files once this returns.
     """
+    on_event = turn.on_event
     workdir = normalized_cwd(cwd)
     try:
         import config
@@ -789,10 +793,14 @@ def run_codex(
         reasoning_summary = os.getenv("OPENWAND_CODEX_REASONING_SUMMARY", _REASONING_SUMMARY)
         system_prompt = os.getenv("OPENWAND_CODEX_SYSTEM_PROMPT", "")
     model = str(configured_model if model is None else model).strip()
-    with _PERSISTENT_CLIENT_LOCK:
+    with _PERSISTENT_CLIENT_LOCK, ExitStack() as until_over:
+        # Another question may have kept this one waiting until after it was stopped.
+        turn.stop.raise_if_stopped()
         client: _Client | None = None
         try:
-            client, _created = _persistent_client(workdir, on_event, approval_callback)
+            client, _created = _persistent_client(workdir, turn)
+            turn_started = until_over.enter_context(_ended_by_stop(client))
+            client.read_only = approval_mode == "read_only"
             client._items.clear()
             client._reply_parts.clear()
             if not hasattr(client, "_attachments"):
@@ -803,8 +811,7 @@ def run_codex(
             client._workspace_change_recorder = WorkspaceChangeRecorder(workdir)
             client._model_thinking_announced = False
             client._active_thread_id = ""
-            client.screen_guide_callback = screen_guide_callback
-            dynamic_tools = _screen_guide_dynamic_tools(screen_guide_apps) if screen_guide_callback else []
+            dynamic_tools = _screen_guide_dynamic_tools(turn.screen_guide_apps) if turn.screen_guide else []
             emit(on_event, "status", "Opening conversation in ChatGPT...")
             thread_id = str(session_id or "").strip()
             if thread_id:
@@ -841,8 +848,9 @@ def run_codex(
                 raise CodexAppServerError("ChatGPT's local agent did not return a conversation id")
             client._active_thread_id = thread_id
             _capability_snapshot(client, thread_id, workdir)
+            turn.stop.raise_if_stopped()
             emit(on_event, "status", "Preparing ChatGPT turn...")
-            _start_turn(
+            started = _start_turn(
                 client,
                 thread_id,
                 prompt,
@@ -852,14 +860,14 @@ def run_codex(
                 model=model,
                 fast_mode=fast_mode,
                 approval_mode=approval_mode,
-                images=images,
+                images=turn.images,
             )
             if not getattr(client, "_model_thinking_announced", False):
                 emit(on_event, "status", "Model is thinking...")
-            while True:
-                status = client.handle(client.read())
-                if status in {"completed", "interrupted"}:
-                    break
+            started_turn = started.get("turn") if isinstance(started.get("turn"), dict) else {}
+            turn_started(thread_id, str(started_turn.get("id") or ""))
+            while client.handle(client.read()) not in {"completed", "interrupted"}:
+                pass
             workspace_changes = client._workspace_change_recorder.finish()
             return HarnessResult(
                 provider="codex",

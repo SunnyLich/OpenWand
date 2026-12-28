@@ -11,25 +11,48 @@ from pathlib import Path
 import pytest
 
 from core.conversation_store.store import _clean_conversation
-from core.harness_clients import codex
+from core.harness_clients import claude, codex
 from core.harness_clients.base import HarnessEvent, HarnessResult, normalized_cwd
-from core.harness_clients.claude import _run_async
 from core.harness_clients.codex import CodexAppServerError, _Client, _start_turn
+from core.harness_clients.converter import HarnessTurn
 from core.workspace_changes import WorkspaceChangeRecorder, restore_workspace_changes
 
 
-def _run_mock_coroutine(pending):
-    # Fake SDK iterators never suspend. Avoid Windows' TCP wakeup pair when
-    # testing offline inside the process sandbox.
-    with pytest.raises(StopIteration) as completed:
-        pending.send(None)
-    return completed.value.value
+def _fake_claude_sdk(monkeypatch: pytest.MonkeyPatch, replies, **extra) -> types.SimpleNamespace:
+    """Stand in for the Claude Agent SDK. ``replies`` are the messages Claude answers with."""
+    seen = types.SimpleNamespace(options=[], prompts=[])
+
+    class ClaudeSDKClient:
+        def __init__(self, options) -> None:
+            seen.options.append(options)
+
+        async def connect(self) -> None:
+            pass
+
+        async def query(self, prompt) -> None:
+            seen.prompts.append(prompt if isinstance(prompt, str) else [item async for item in prompt])
+
+        async def receive_response(self):
+            for reply in replies:
+                yield reply
+
+        async def disconnect(self) -> None:
+            pass
+
+    monkeypatch.setitem(sys.modules, "claude_agent_sdk", types.SimpleNamespace(
+        ClaudeAgentOptions=lambda **kwargs: types.SimpleNamespace(**kwargs), ClaudeSDKClient=ClaudeSDKClient, **extra,
+    ))
+    return seen
+
+
+def _message(class_name: str, **attrs):
+    return type(class_name, (), attrs)()
 
 
 def _bare_codex_client(events: list[HarnessEvent], approval=True) -> _Client:
     client = object.__new__(_Client)
-    client.on_event = events.append
-    client.approval_callback = lambda _request: approval
+    client.turn = HarnessTurn(on_event=events.append, ask_user=lambda _request: approval)
+    client.read_only = False
     client._items = {}
     client._reply_parts = []
     client._attachments = []
@@ -100,6 +123,8 @@ def test_codex_session_auth_and_provider_rejections_are_controlled(
 ):
     class Client:
         backend = "fake-codex"
+        turn = HarnessTurn()
+        on_event = None
         _items = {}
         _reply_parts = []
         _attachments = []
@@ -127,7 +152,7 @@ def test_codex_session_auth_and_provider_rejections_are_controlled(
         )
 
     with pytest.raises(CodexAppServerError, match=message):
-        codex.run_codex("hello", cwd=tmp_path)
+        codex.run_codex("hello", HarnessTurn(), cwd=tmp_path)
 
 
 def test_codex_environment_uses_native_cli_profile_by_default(
@@ -184,7 +209,7 @@ def test_codex_app_server_receives_isolated_environment(
         lambda command, **kwargs: launched.update(command=command, **kwargs) or Process(),
     )
 
-    client = _Client(tmp_path, None, None)
+    client = _Client(tmp_path, HarnessTurn())
     client.close()
 
     assert launched["command"] == ["codex-test", "app-server", "--listen", "stdio://"]
@@ -270,7 +295,7 @@ def test_codex_forwards_command_approval(approved: bool, decision: str) -> None:
 def test_codex_forwards_request_user_input_answers() -> None:
     events: list[HarnessEvent] = []
     client = _bare_codex_client(events)
-    client.approval_callback = lambda request: {
+    client.turn.ask_user = lambda request: {
         "approved": True,
         "answers": {"scope": {"answers": ["Project only"]}},
     }
@@ -303,7 +328,7 @@ def test_codex_forwards_request_user_input_answers() -> None:
 def test_codex_forwards_mcp_form_elicitation() -> None:
     client = _bare_codex_client([])
     seen = []
-    client.approval_callback = lambda request: seen.append(request) or {
+    client.turn.ask_user = lambda request: seen.append(request) or {
         "approved": True,
         "action": "accept",
         "content": {"workspace": "alpha"},
@@ -338,7 +363,7 @@ def test_codex_forwards_mcp_form_elicitation() -> None:
 
 def test_codex_permission_approval_includes_required_scope() -> None:
     client = _bare_codex_client([])
-    client.approval_callback = lambda _request: {"approved": True, "scope": "session"}
+    client.turn.ask_user = lambda _request: {"approved": True, "scope": "session"}
 
     client.handle({
         "id": 20,
@@ -690,16 +715,19 @@ def test_run_codex_forwards_turn_images(monkeypatch, tmp_path: Path) -> None:
             return 0 if self.closed else None
 
     class Client:
-        def __init__(self, cwd, on_event, approval_callback):
+        def __init__(self, cwd, turn):
             self.cwd = cwd
-            self.on_event = on_event
-            self.approval_callback = approval_callback
+            self.turn = turn
             self.process = Process()
             self.backend = "codex-test"
             self._items = {}
             self._reply_parts = []
             self.requests = []
             instances.append(self)
+
+        @property
+        def on_event(self):
+            return self.turn.on_event
 
         def request(self, method, params):
             self.requests.append((method, deepcopy(params)))
@@ -728,7 +756,7 @@ def test_run_codex_forwards_turn_images(monkeypatch, tmp_path: Path) -> None:
     image = tmp_path / "snip.png"
     image.write_bytes(b"\x89PNG\r\n\x1a\npixels")
 
-    codex.run_codex("look at this", cwd=tmp_path, images=[str(image)])
+    codex.run_codex("look at this", HarnessTurn(images=[str(image)]), cwd=tmp_path)
 
     turn_params = next(
         params for method, params in instances[0].requests if method == "turn/start"
@@ -759,10 +787,9 @@ def test_codex_prewarm_and_repeated_turns_reuse_one_app_server(monkeypatch, tmp_
             return 0 if self.closed else None
 
     class Client:
-        def __init__(self, cwd, on_event, approval_callback):
+        def __init__(self, cwd, turn):
             self.cwd = cwd
-            self.on_event = on_event
-            self.approval_callback = approval_callback
+            self.turn = turn
             self.process = Process()
             self.backend = "codex-test"
             self._items = {}
@@ -770,6 +797,10 @@ def test_codex_prewarm_and_repeated_turns_reuse_one_app_server(monkeypatch, tmp_
             self.requests = []
             self.sent = []
             instances.append(self)
+
+        @property
+        def on_event(self):
+            return self.turn.on_event
 
         def request(self, method, params):
             self.requests.append((method, deepcopy(params)))
@@ -806,12 +837,12 @@ def test_codex_prewarm_and_repeated_turns_reuse_one_app_server(monkeypatch, tmp_
     }
     first_events: list[HarnessEvent] = []
     second_events: list[HarnessEvent] = []
-    first = codex.run_codex("first", cwd=tmp_path, on_event=first_events.append)
+    first = codex.run_codex("first", HarnessTurn(on_event=first_events.append), cwd=tmp_path)
     codex.run_codex(
         "second",
+        HarnessTurn(on_event=second_events.append),
         session_id=first.session_id,
         cwd=tmp_path,
-        on_event=second_events.append,
     )
 
     assert len(instances) == 1
@@ -862,79 +893,39 @@ def test_claude_streams_thinking_and_reply_without_repeating_final_blocks(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    received_prompts = []
-    received_options = []
-
-    class ClaudeAgentOptions:
-        def __init__(self, **kwargs):
-            self.kwargs = kwargs
-            received_options.append(kwargs)
-
-    class PermissionResultAllow:
-        def __init__(self, **kwargs):
-            self.kwargs = kwargs
-
-    class PermissionResultDeny:
-        def __init__(self, **kwargs):
-            self.kwargs = kwargs
-
-    def message(class_name: str, **attrs):
-        return type(class_name, (), attrs)()
-
-    async def query(**kwargs):
-        assert not isinstance(kwargs["prompt"], str)
-        received_prompts.extend([item async for item in kwargs["prompt"]])
-        yield message("SystemMessage", subtype="init", data={"session_id": "claude-session"})
-        yield message(
+    seen = _fake_claude_sdk(monkeypatch, [
+        _message("SystemMessage", subtype="init", data={"session_id": "claude-session"}),
+        _message(
             "StreamEvent",
             event={
                 "type": "content_block_start",
                 "content_block": {"type": "tool_use", "id": "tool-1", "name": "Read"},
             },
-        )
-        yield message(
+        ),
+        _message(
             "StreamEvent",
             event={"type": "content_block_delta", "delta": {"type": "thinking_delta", "thinking": "Inspecting"}},
-        )
-        yield message(
+        ),
+        _message(
             "StreamEvent",
             event={"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Finished"}},
-        )
-        yield message(
+        ),
+        _message(
             "AssistantMessage",
             content=[
-                message("ToolUseBlock", id="tool-1", name="Read", input={"file_path": "notes.txt"}),
-                message("ThinkingBlock", thinking="Inspecting"),
-                message("TextBlock", text="Finished"),
+                _message("ToolUseBlock", id="tool-1", name="Read", input={"file_path": "notes.txt"}),
+                _message("ThinkingBlock", thinking="Inspecting"),
+                _message("TextBlock", text="Finished"),
             ],
-        )
-        yield message(
-            "ResultMessage",
-            is_error=False,
-            result="Finished",
-            session_id="claude-session",
-        )
-
-    sdk = types.ModuleType("claude_agent_sdk")
-    sdk.ClaudeAgentOptions = ClaudeAgentOptions
-    sdk.query = query
-    sdk_types = types.ModuleType("claude_agent_sdk.types")
-    sdk_types.PermissionResultAllow = PermissionResultAllow
-    sdk_types.PermissionResultDeny = PermissionResultDeny
-    monkeypatch.setitem(sys.modules, "claude_agent_sdk", sdk)
-    monkeypatch.setitem(sys.modules, "claude_agent_sdk.types", sdk_types)
+        ),
+        _message("ResultMessage", is_error=False, result="Finished", session_id="claude-session"),
+    ])
     monkeypatch.setattr("config.OPENWAND_CLAUDE_MODEL", "claude-sonnet-5", raising=False)
     monkeypatch.setattr("config.OPENWAND_CLAUDE_SYSTEM_PROMPT", "Claude-only rules.", raising=False)
     monkeypatch.setattr("config.OPENWAND_CLAUDE_APPROVAL_MODE", "ask", raising=False)
 
     events: list[HarnessEvent] = []
-    result = _run_mock_coroutine(_run_async(
-        "hello",
-        session_id="",
-        cwd=tmp_path,
-        on_event=events.append,
-        approval_callback=lambda _request: True,
-    ))
+    result = claude.run_claude("hello", HarnessTurn(on_event=events.append), cwd=tmp_path)
 
     assert events == [
         HarnessEvent(kind="progress", text="Claude started Read"),
@@ -945,16 +936,13 @@ def test_claude_streams_thinking_and_reply_without_repeating_final_blocks(
     assert result.text == "Finished"
     assert result.session_id == "claude-session"
     assert result.backend.startswith("claude-agent-sdk")
-    assert received_prompts == [{
-        "type": "user",
-        "message": {"role": "user", "content": "hello"},
-        "parent_tool_use_id": None,
-    }]
-    assert received_options[0]["include_hook_events"] is True
-    assert received_options[0]["thinking"] == {"type": "adaptive", "display": "summarized"}
-    assert received_options[0]["permission_mode"] == "default"
-    assert received_options[0]["model"] == "claude-sonnet-5"
-    assert received_options[0]["system_prompt"] == "Claude-only rules."
+    assert seen.prompts == ["hello"]
+    options = seen.options[0]
+    assert options.include_hook_events is True
+    assert options.thinking == {"type": "adaptive", "display": "summarized"}
+    assert options.permission_mode == "default"
+    assert options.model == "claude-sonnet-5"
+    assert options.system_prompt == "Claude-only rules."
 
 
 def test_conversation_persists_independent_harness_sessions(tmp_path: Path) -> None:
@@ -972,21 +960,14 @@ def test_conversation_persists_independent_harness_sessions(tmp_path: Path) -> N
 
 
 def test_claude_harness_preserves_multiple_image_blocks(monkeypatch, tmp_path):
-    from types import SimpleNamespace
-
     images = [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}}
               for data in ["b25l", "dHdv"]]
-    async def query(**_kwargs):
-        yield type("AssistantMessage", (), {"content": images})()
-        yield type("ResultMessage", (), {"is_error": False, "result": "", "session_id": "test-session"})()
-    monkeypatch.setitem(sys.modules, "claude_agent_sdk", SimpleNamespace(
-        ClaudeAgentOptions=lambda **kwargs: SimpleNamespace(**kwargs), query=query,
-    ))
-    monkeypatch.setitem(sys.modules, "claude_agent_sdk.types", SimpleNamespace(
-        PermissionResultAllow=lambda **kwargs: kwargs, PermissionResultDeny=lambda **kwargs: kwargs,
-    ))
+    _fake_claude_sdk(monkeypatch, [
+        _message("AssistantMessage", content=images),
+        _message("ResultMessage", is_error=False, result="", session_id="test-session"),
+    ])
     events = []
-    result = _run_mock_coroutine(_run_async("Draw two", session_id="", cwd=tmp_path, on_event=events.append, approval_callback=None))
+    result = claude.run_claude("Draw two", HarnessTurn(on_event=events.append), cwd=tmp_path)
     assert len(result.attachments) == 2
     assert [event.attachment for event in events if event.kind == "image"] == list(result.attachments)
 
@@ -995,11 +976,9 @@ def test_claude_harness_offers_the_screen_guide_as_an_in_process_tool(monkeypatc
     """Claude Agent gets OpenWand's screen guide and waits for the user's start decision."""
     import asyncio
     import json
-    from types import SimpleNamespace
 
     from core import screen_guide
 
-    seen: dict = {}
     tools: dict = {}
 
     def tool(name, description, schema):
@@ -1008,70 +987,45 @@ def test_claude_harness_offers_the_screen_guide_as_an_in_process_tool(monkeypatc
             return name
         return wrap
 
-    async def query(**kwargs):
-        seen["options"] = kwargs["options"]
-        yield type("ResultMessage", (), {"is_error": False, "result": "Done.", "session_id": "guide-session"})()
-
-    monkeypatch.setitem(sys.modules, "claude_agent_sdk", SimpleNamespace(
-        ClaudeAgentOptions=lambda **kwargs: SimpleNamespace(**kwargs), query=query, tool=tool,
-        create_sdk_mcp_server=lambda name, tools: {"name": name, "tools": list(tools)},
-    ))
-    monkeypatch.setitem(sys.modules, "claude_agent_sdk.types", SimpleNamespace(
-        PermissionResultAllow=lambda **kwargs: kwargs, PermissionResultDeny=lambda **kwargs: kwargs,
-    ))
+    seen = _fake_claude_sdk(
+        monkeypatch, [_message("ResultMessage", is_error=False, result="Done.", session_id="guide-session")],
+        tool=tool, create_sdk_mcp_server=lambda name, tools: {"name": name, "tools": list(tools)},
+    )
     requests: list[dict] = []
 
     def answer(request):
         requests.append(request)
         return {"status": screen_guide.STARTED}
 
-    _run_mock_coroutine(_run_async(
-        "Show me where to click", session_id="", cwd=tmp_path, on_event=None,
-        approval_callback=None, screen_guide_callback=answer,
-    ))
+    claude.run_claude("Show me where to click", HarnessTurn(screen_guide=answer), cwd=tmp_path)
 
-    options = seen["options"]
+    options = seen.options[0]
     # Shown from the start: otherwise Claude Code spends a whole model call looking for the tool first.
     assert options.mcp_servers == {
         "openwand": {"name": "openwand", "tools": [screen_guide.TOOL_NAME], "alwaysLoad": True},
     }
     assert "mcp__openwand__show_screen_guide" in options.allowed_tools
 
-    async def direct(fn, *args):
-        return fn(*args)
-
-    monkeypatch.setattr(asyncio, "to_thread", direct)
     _description, schema, handler = tools[screen_guide.TOOL_NAME]
     assert schema["required"] == ["steps"]
     steps = [{"instruction": "Click File", "labels": ["File"]}]
-    reply = _run_mock_coroutine(handler({"steps": steps}))
+    reply = asyncio.run(handler({"steps": steps}))
     assert requests == [{"action": screen_guide.TOOL_NAME, "steps": steps}]
     assert json.loads(reply["content"][0]["text"])["status"] == screen_guide.STARTED
 
-    invalid = _run_mock_coroutine(handler({"steps": []}))
+    invalid = asyncio.run(handler({"steps": []}))
     assert invalid["is_error"] is True
     assert len(requests) == 1
 
 
 def test_claude_harness_without_a_guide_target_has_no_openwand_tools(monkeypatch, tmp_path):
-    from types import SimpleNamespace
+    seen = _fake_claude_sdk(
+        monkeypatch, [_message("ResultMessage", is_error=False, result="Done.", session_id="plain-session")],
+    )
+    claude.run_claude("Hi", HarnessTurn(), cwd=tmp_path)
 
-    seen: dict = {}
-
-    async def query(**kwargs):
-        seen["options"] = kwargs["options"]
-        yield type("ResultMessage", (), {"is_error": False, "result": "Done.", "session_id": "plain-session"})()
-
-    monkeypatch.setitem(sys.modules, "claude_agent_sdk", SimpleNamespace(
-        ClaudeAgentOptions=lambda **kwargs: SimpleNamespace(**kwargs), query=query,
-    ))
-    monkeypatch.setitem(sys.modules, "claude_agent_sdk.types", SimpleNamespace(
-        PermissionResultAllow=lambda **kwargs: kwargs, PermissionResultDeny=lambda **kwargs: kwargs,
-    ))
-    _run_mock_coroutine(_run_async("Hi", session_id="", cwd=tmp_path, on_event=None, approval_callback=None))
-
-    assert not hasattr(seen["options"], "mcp_servers")
-    assert seen["options"].allowed_tools == ["Read", "Glob", "Grep"]
+    assert not hasattr(seen.options[0], "mcp_servers")
+    assert seen.options[0].allowed_tools == ["Read", "Glob", "Grep"]
 
 
 def test_codex_runs_the_screen_guide_as_a_dynamic_tool():
@@ -1082,7 +1036,7 @@ def test_codex_runs_the_screen_guide_as_a_dynamic_tool():
     events: list[HarnessEvent] = []
     client = _bare_codex_client(events)
     requests: list[dict] = []
-    client.screen_guide_callback = lambda request: requests.append(request) or {"status": screen_guide.STARTED}
+    client.turn.screen_guide = lambda request: requests.append(request) or {"status": screen_guide.STARTED}
     steps = [{"instruction": "Click File", "labels": ["檔案", "File"]}]
 
     client._handle_server_request("call-1", "item/tool/call", {
@@ -1100,7 +1054,6 @@ def test_codex_dynamic_tool_without_a_guide_this_turn_is_declined():
 
     events: list[HarnessEvent] = []
     client = _bare_codex_client(events)
-    client.screen_guide_callback = None
 
     client._handle_server_request("call-2", "item/tool/call", {"tool": "show_screen_guide", "arguments": {}})
 

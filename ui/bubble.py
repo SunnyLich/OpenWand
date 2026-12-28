@@ -1297,13 +1297,14 @@ class SpeechBubble(QWidget):
         actions: list[tuple[str, Callable[[], None]]] | None = None,
         severity: str = "",
         literal: bool = False,
+        cancel_on_close: bool = False,
     ):
         """Show a compact non-streaming notice next to the icon."""
         self._show_static_text(
             text,
             timeout_ms=timeout_ms,
             actions=actions,
-            cancel_on_close=False,
+            cancel_on_close=cancel_on_close,
             severity=severity,
             literal=literal,
         )

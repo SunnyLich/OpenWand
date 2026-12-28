@@ -15,6 +15,7 @@ from core.llm_clients.adapter_protocol import (
     tool_call,
     value,
 )
+from core.stop_signal import current_stop_signal
 
 
 def _options_call(function, options):
@@ -88,6 +89,19 @@ def _deny_permission(_request, _context) -> dict:
 def _approve_permission(_request, _context) -> dict:
     """Handle approve permission for auth copilot client."""
     return {"kind": "approved", "rules": []}
+
+
+async def _until_stopped(work):
+    """Wait for Copilot's answer, or raise ``StoppedByUser`` as soon as the question is stopped."""
+    signal, loop, answer = current_stop_signal(), asyncio.get_running_loop(), asyncio.ensure_future(work)
+    release = signal.on_stop(lambda: loop.call_soon_threadsafe(answer.cancel))
+    try:
+        return await answer
+    except asyncio.CancelledError:
+        signal.raise_if_stopped()
+        raise
+    finally:
+        release()
 
 
 async def _ask_async(
@@ -176,7 +190,7 @@ async def _ask_async(
         session = await _options_call(client.create_session, session_options)
         send_parameters = inspect.signature(session.send_and_wait).parameters
         pending = session.send_and_wait(prompt) if "prompt" in send_parameters else session.send_and_wait({"prompt": prompt})
-        response = await asyncio.wait_for(pending, timeout=120)
+        response = await _until_stopped(asyncio.wait_for(pending, timeout=120))
         if failures:
             raise failures[0]
         text = _extract_content(response)

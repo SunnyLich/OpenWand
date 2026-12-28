@@ -9,6 +9,8 @@ from types import SimpleNamespace
 import pytest
 
 from core.harness_clients import claude
+from core.harness_clients.converter import HarnessTurn
+from core.stop_signal import StoppedByUser, StopSignal
 
 APPS = ["soffice.bin", "Discord"]
 
@@ -29,6 +31,7 @@ class FakeSdk:
         self.options: list[SimpleNamespace] = []
         self.connected = threading.Event()
         self.closed = threading.Event()
+        # What happens to the first Claude Code. Any later one just answers "cold".
         self.hold_connect: threading.Event | None = None
         self.connect_error: Exception | None = None
         self.replies = [_result("warm")]
@@ -43,37 +46,33 @@ def sdk(monkeypatch, tmp_path):
     class ClaudeSDKClient:
         def __init__(self, options) -> None:
             self.options = options
+            self.first = not fake.options
             fake.options.append(options)
 
         async def connect(self) -> None:
             fake.events.append("started")
-            if fake.hold_connect is not None:
+            if self.first and fake.hold_connect is not None:
                 await asyncio.to_thread(fake.hold_connect.wait, 5)
-            if fake.connect_error is not None:
+            if self.first and fake.connect_error is not None:
                 raise fake.connect_error
             fake.connected.set()
 
-        async def query(self, prompt: str) -> None:
-            fake.events.append(f"asked {prompt}")
+        async def query(self, prompt) -> None:
+            fake.events.append(f"asked {prompt if isinstance(prompt, str) else [item async for item in prompt]}")
             await asyncio.to_thread(fake.on_question, self.options)
 
         async def receive_response(self):
-            for reply in fake.replies:
+            for reply in fake.replies if self.first else [_result("cold")]:
                 yield reply
-            if fake.reply_error is not None:
+            if self.first and fake.reply_error is not None:
                 raise fake.reply_error
 
         async def disconnect(self) -> None:
             fake.events.append("closed")
             fake.closed.set()
 
-    async def query(*, prompt, options):
-        async for item in prompt:
-            fake.events.append(f"cold {item['message']['content']}")
-        yield _result("cold")
-
     monkeypatch.setitem(sys.modules, "claude_agent_sdk", SimpleNamespace(
-        ClaudeAgentOptions=lambda **kwargs: SimpleNamespace(**kwargs), ClaudeSDKClient=ClaudeSDKClient, query=query,
+        ClaudeAgentOptions=lambda **kwargs: SimpleNamespace(**kwargs), ClaudeSDKClient=ClaudeSDKClient,
         tool=lambda name, description, schema: lambda handler: handler,
         create_sdk_mcp_server=lambda name, tools: {"name": name, "tools": list(tools)},
     ))
@@ -85,10 +84,9 @@ def sdk(monkeypatch, tmp_path):
     claude.close_warm_claude()
 
 
-def _ask(cwd, prompt="Where?", **extra):
-    extra.setdefault("screen_guide_callback", lambda request: {"status": "started"})
-    extra.setdefault("screen_guide_apps", APPS)
-    return claude.run_claude(prompt, cwd=cwd, **extra)
+def _ask(cwd, prompt="Where?", session_id="", **extra):
+    extra = {"screen_guide": lambda request: {"status": "started"}, "screen_guide_apps": APPS, **extra}
+    return claude.run_claude(prompt, HarnessTurn(**extra), cwd=cwd, session_id=session_id)
 
 
 def _warm(cwd, **extra):
@@ -143,7 +141,7 @@ def test_approvals_and_the_guide_go_to_the_question_being_asked(sdk, tmp_path):
     # Nobody has asked anything yet, so nothing may be approved.
     assert asyncio.run(sdk.options[0].can_use_tool("Write", {}, None))[0] == "deny"
 
-    _ask(tmp_path, approval_callback=approve, screen_guide_callback=guide)
+    _ask(tmp_path, ask_user=approve, screen_guide=guide)
 
     assert replies[0][0] == "allow"
     assert '"status": "started"' in replies[1]["content"][0]["text"]
@@ -158,7 +156,7 @@ def test_one_started_for_something_else_is_not_used(sdk, tmp_path, monkeypatch, 
     if change == "apps":
         extra["screen_guide_apps"] = ["Discord"]
     elif change == "no guide":
-        extra["screen_guide_callback"] = None
+        extra["screen_guide"] = None
     elif change == "folder":
         cwd = tmp_path / "other"
         cwd.mkdir()
@@ -196,7 +194,7 @@ def test_a_question_claude_began_to_answer_is_never_asked_again(sdk, tmp_path):
 
     with pytest.raises(claude.ClaudeHarnessError, match="gone"):
         _ask(tmp_path)
-    assert not [event for event in sdk.events if event.startswith("cold")]
+    assert sdk.events.count("started") == 1
 
 
 def test_it_closes_when_nobody_asks(sdk, tmp_path, monkeypatch):
@@ -214,5 +212,28 @@ def test_new_settings_replace_it(sdk, tmp_path, monkeypatch):
 
     assert _warm(tmp_path)["cached"] is False
     assert sdk.closed.wait(5)
-    assert _ask(tmp_path).text == "warm"
-    assert sdk.options[-1].effort == "max"
+    _ask(tmp_path)
+    assert [getattr(options, "effort", "") == "max" for options in sdk.options] == [False, True]
+
+
+def test_pictures_go_along_with_the_question(sdk, tmp_path):
+    picture = tmp_path / "screenshot.jpg"
+    picture.write_bytes(b"pixels")
+    _warm(tmp_path)
+
+    _ask(tmp_path, images=[str(picture)])
+
+    asked = next(event for event in sdk.events if event.startswith("asked"))
+    assert "Where?" in asked and "'image/jpeg'" in asked and "'cGl4ZWxz'" in asked
+
+
+def test_a_question_stopped_while_claude_code_starts_is_never_asked(sdk, tmp_path):
+    sdk.hold_connect = threading.Event()
+    stop = StopSignal()
+    _warm(tmp_path)
+    threading.Timer(0.1, lambda: (stop.stop(), sdk.hold_connect.set())).start()
+
+    with pytest.raises(StoppedByUser):
+        _ask(tmp_path, stop=stop)
+    assert sdk.events[0] == "started"
+    assert not [event for event in sdk.events if event.startswith("asked")]

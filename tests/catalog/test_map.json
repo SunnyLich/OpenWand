@@ -454,7 +454,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 293
+      "node_count": 296
     },
     {
       "path": "tests/runtime/test_flows_live_voice.py",
@@ -589,7 +589,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 50
+      "node_count": 54
     },
     {
       "path": "tests/runtime/test_ui_host_agent_meeting.py",
@@ -1057,6 +1057,21 @@
       "node_count": 2
     },
     {
+      "path": "tests/test_agent_dialogs.py",
+      "kind": "pytest",
+      "scope": "ui",
+      "behaviour": "user_path",
+      "execution": "github_safe",
+      "category": "GU",
+      "platforms": [
+        "windows",
+        "linux",
+        "macos"
+      ],
+      "schedule": "github-actions",
+      "node_count": 22
+    },
+    {
       "path": "tests/test_agent_run_log_parser.py",
       "kind": "pytest",
       "scope": "component",
@@ -1429,7 +1444,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 14
+      "node_count": 16
     },
     {
       "path": "tests/test_config_env.py",
@@ -1861,6 +1876,21 @@
       "node_count": 42
     },
     {
+      "path": "tests/test_harness_contract.py",
+      "kind": "pytest",
+      "scope": "component",
+      "behaviour": "internal",
+      "execution": "github_safe",
+      "category": "GI",
+      "platforms": [
+        "windows",
+        "linux",
+        "macos"
+      ],
+      "schedule": "github-actions",
+      "node_count": 20
+    },
+    {
       "path": "tests/test_harness_controls.py",
       "kind": "pytest",
       "scope": "component",
@@ -1874,6 +1904,21 @@
       ],
       "schedule": "github-actions",
       "node_count": 19
+    },
+    {
+      "path": "tests/test_harness_converter.py",
+      "kind": "pytest",
+      "scope": "component",
+      "behaviour": "internal",
+      "execution": "github_safe",
+      "category": "GI",
+      "platforms": [
+        "windows",
+        "linux",
+        "macos"
+      ],
+      "schedule": "github-actions",
+      "node_count": 20
     },
     {
       "path": "tests/test_hotkey_capture.py",
@@ -2877,7 +2922,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 2
+      "node_count": 3
     },
     {
       "path": "tests/test_secret_store.py",
@@ -3103,6 +3148,21 @@
       ],
       "schedule": "github-actions",
       "node_count": 4
+    },
+    {
+      "path": "tests/test_stop_signal.py",
+      "kind": "pytest",
+      "scope": "component",
+      "behaviour": "internal",
+      "execution": "github_safe",
+      "category": "GI",
+      "platforms": [
+        "windows",
+        "linux",
+        "macos"
+      ],
+      "schedule": "github-actions",
+      "node_count": 10
     },
     {
       "path": "tests/test_stt_macos_safety.py",

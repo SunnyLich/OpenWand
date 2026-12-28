@@ -83,6 +83,7 @@ from core.conversation_store.store import GENERAL_PROJECT_ID as _GENERAL_PROJECT
 from core.system import file_browser as _file_browser
 from core.system.paths import ASSETS_DIR, CHATS_DIR
 from runtime.supervisor import tool_modes
+from ui.approval_text import approval_text
 from ui.chat_rendering import (
     _assistant_segments_to_html,
     _assistant_text_to_html,
@@ -6872,48 +6873,29 @@ class ChatWindow(QWidget):
                     self._current_user_message["annotations"] = user_annotations
 
     def request_live_file_approval(self, request: dict) -> dict:
-        """Show a file-tool approval request inline in the active chat."""
-        details = request.get("details") if isinstance(request.get("details"), dict) else {}
-        action = str(request.get("action") or "file edit")
-        path = str(request.get("path") or details.get("path") or "").strip()
-        diff = str(request.get("diff") or details.get("diff") or "").strip()
-        plus = sum(1 for line in diff.splitlines() if line.startswith("+") and not line.startswith("+++"))
-        minus = sum(1 for line in diff.splitlines() if line.startswith("-") and not line.startswith("---"))
-        callback = request.get("_on_decision")
-        register_resolver = request.get("_register_resolver")
-        title = t("Approve this file change?")
-        lines = [f"<b>{html.escape(title)}</b>"]
-        if action:
-            lines.append(html.escape(t("Why: Files is set to ask before write, so OpenWand needs approval before changing disk.")))
-            lines.append(f"{html.escape(t('Tool:'))} {html.escape(action)}")
-        if path:
-            lines.append(f"{html.escape(t('Target:'))} {html.escape(path)}")
-        if "old_chars" in details or "new_chars" in details:
-            lines.append(
-                html.escape(
-                    t("Change: replace {old} chars with {new} chars").format(
-                        old=int(details.get("old_chars") or 0),
-                        new=int(details.get("new_chars") or 0),
-                    )
-                )
-            )
-        elif "chars" in details:
-            template = "Change: overwrite file with {chars} chars" if details.get("exists") else "Change: create file with {chars} chars"
-            lines.append(html.escape(t(template).format(chars=int(details.get("chars") or 0))))
-        if diff:
-            lines.append(html.escape(t("Diff: +{added} -{removed} lines").format(added=plus, removed=minus)))
-        if diff:
-            preview = html.escape(diff[:1200])
-            if len(diff) > 1200:
-                preview += "\n..."
-            lines.append(f"<pre style='white-space: pre-wrap;'>{preview}</pre>")
-
+        """Show a file-tool approval request inline in the active chat, unless it is there already."""
         layout = self._active_layout()
         if layout is None:
             return {"approved": False, "shown": False}
+        approval_id = str(request.get("approval_id") or "")
+        for shown_before in self.findChildren(QFrame, "liveFileApprovalPanel"):
+            if shown_before.property("approvalId") == approval_id and layout.indexOf(shown_before) >= 0:
+                return {"approved": False, "feedback": "", "shown": True}
+        text = approval_text(request)
+        callback = request.get("_on_decision")
+        register_resolver = request.get("_register_resolver")
+        lines = [f"<b>{html.escape(text.question)}</b>", *map(html.escape, text.lines)]
+        if text.preview:
+            # Whoever approves a command has to see all of it; a long change can be summed up.
+            shown = 1200 if text.counts_lines else 20_000
+            preview = html.escape(text.preview[:shown])
+            if len(text.preview) > shown:
+                preview += "\n..."
+            lines.append(f"<pre style='white-space: pre-wrap;'>{preview}</pre>")
 
         frame = QFrame()
         frame.setObjectName("liveFileApprovalPanel")
+        frame.setProperty("approvalId", approval_id)
         frame.setStyleSheet(
             f"QFrame#liveFileApprovalPanel {{ background: {_ACCENT_BG_18}; color: {_TEXT};"
             f" border: 1px solid {_ACCENT_BG_60}; border-radius: 6px; }}"
@@ -7002,6 +6984,10 @@ class ChatWindow(QWidget):
             state["approved"] = False
             loop.quit()
 
+        def keep_in_view(*_range: object) -> None:
+            if not state["done"]:
+                self._scroll_bottom()
+
         approve.clicked.connect(lambda: finish(True))
         request_changes.clicked.connect(request_change_feedback)
         deny.clicked.connect(lambda: finish(False))
@@ -7010,6 +6996,8 @@ class ChatWindow(QWidget):
             register_resolver(lambda value=False, feedback="": finish(bool(value), str(feedback or ""), notify=False))
         layout.insertWidget(layout.count() - 1, frame)
         self._scroll_bottom()
+        # A window that has only just opened is still finding its size, and so where the end is.
+        self._active_scroll().verticalScrollBar().rangeChanged.connect(keep_in_view)
         if callable(callback):
             return {"approved": False, "feedback": "", "shown": True}
         loop.exec()

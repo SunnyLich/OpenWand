@@ -6733,7 +6733,6 @@ This cannot be undone. Imported Codex and Claude Code source files will not be d
     <message><source>ON</source><translation>开启</translation></message>
     <message><source>Rewrite</source><translation>改写</translation></message>
     <message><source>MCP server request</source><translation>MCP 服务器请求</translation></message>
-    <message><source>ChatGPT needs your input</source><translation>ChatGPT 需要您的输入</translation></message>
     <message><source>Open in browser</source><translation>在浏览器中打开</translation></message>
     <message><source>{server} needs your input</source><translation>{server} 需要您的输入</translation></message>
     <message><source>Download installer</source><translation>下载安装程序</translation></message>
@@ -6940,6 +6939,18 @@ OpenWand 将关闭以完成重置。之后重新打开即可从全新状态开�
     <message><source>Could not open a terminal for the installation.</source><translation>无法打开终端进行安装。</translation></message>
     <message><source>ChatGPT needs the Codex CLI, which is not installed. Open Settings &gt; General and click Install Codex CLI.</source><translation>ChatGPT 需要 Codex CLI，但尚未安装。请打开“设置”&gt;“通用”，然后点击“安装 Codex CLI”。</translation></message>
     <message><source>Claude Agent needs Claude Code, which is not installed. Open Settings &gt; General and click Install Claude Code.</source><translation>Claude Agent 需要 Claude Code，但尚未安装。请打开“设置”&gt;“通用”，然后点击“安装 Claude Code”。</translation></message>
+    <message><source>{name} wants to run a command.</source><translation>{name} 想要运行一个命令。</translation></message>
+    <message><source>{name} wants to change files.</source><translation>{name} 想要修改文件。</translation></message>
+    <message><source>{name} wants more access.</source><translation>{name} 想要更多访问权限。</translation></message>
+    <message><source>{name} wants to use {tool}.</source><translation>{name} 想要使用 {tool}。</translation></message>
+    <message><source>{name} wants to carry out its plan.</source><translation>{name} 想要执行它的计划。</translation></message>
+    <message><source>Why: {reason}</source><translation>原因：{reason}</translation></message>
+    <message><source>Folder:</source><translation>文件夹：</translation></message>
+    <message><source>Run this command?</source><translation>运行这个命令？</translation></message>
+    <message><source>Allow this access?</source><translation>允许此访问？</translation></message>
+    <message><source>Allow this tool?</source><translation>允许使用此工具？</translation></message>
+    <message><source>Carry out this plan?</source><translation>执行此计划？</translation></message>
+    <message><source>Or type your own answer</source><translation>或输入你自己的回答</translation></message>
     <message><source>Selection captured from the last focused app but not attached. Toggle Selection on to attach it.</source><translation>已从你上次使用的应用中获取选择内容，但尚未附加。开启“选择内容”即可附加。</translation></message>
     <message><source>Earlier selection available but not attached (it may no longer be highlighted). Toggle Selection on to attach it.</source><translation>有之前的选择内容，但尚未附加（现在可能已取消选中）。开启“选择内容”即可附加。</translation></message>
   </context>

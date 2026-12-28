@@ -601,8 +601,13 @@ class IconOverlay(QMainWindow):
         on_approve=None,
         on_feedback=None,
         on_decline=None,
+        close_stops: bool = False,
     ) -> dict:
-        """Raise the icon and show an agent approval notice bubble."""
+        """Raise the icon and show an agent approval notice bubble.
+
+        ``close_stops``: this asks for the running answer, so closing the bubble stops that
+        answer, as it does at any other moment.
+        """
         if hasattr(self, "_icon_hide_timer"):
             self._icon_hide_timer.stop()
         if hasattr(self, "_icon_label"):
@@ -621,7 +626,9 @@ class IconOverlay(QMainWindow):
                     actions.append((t("Alternate option"), on_feedback))
                 actions.append((t("Decline"), on_decline))
             self._run_bubble_after_icon(
-                lambda: self._bubble.show_notice(text, timeout_ms=timeout, actions=actions)
+                lambda: self._bubble.show_notice(
+                    text, timeout_ms=timeout, actions=actions, cancel_on_close=close_stops,
+                )
             )
             shown = True
         if hasattr(self, "_tray") and not shown:

@@ -185,6 +185,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements/requirements-linux.lock -r requirements/requirements-dev.lock
 
+      # tests/test_harness_contract.py runs the real agent programs against a stand-in model, so it
+      # needs no account. Claude Code comes with claude-agent-sdk.
+      - name: Install Codex for the agent contract tests
+        if: runner.os == 'Linux'
+        run: npm install --global @openai/codex@0.180.0
+
       - name: Install Windows dependencies
         if: runner.os == 'Windows'
         run: |

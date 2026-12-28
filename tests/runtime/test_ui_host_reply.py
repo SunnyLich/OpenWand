@@ -2057,8 +2057,10 @@ def test_agent_approval_bubble_notice_does_not_timeout() -> None:
         def __init__(self) -> None:
             self.notice = None
 
-        def show_notice(self, text: str, *, timeout_ms: int, actions: list) -> None:
-            self.notice = {"text": text, "timeout_ms": timeout_ms, "actions": actions}
+        def show_notice(self, text: str, *, timeout_ms: int, actions: list, cancel_on_close: bool) -> None:
+            self.notice = {
+                "text": text, "timeout_ms": timeout_ms, "actions": actions, "cancel_on_close": cancel_on_close,
+            }
 
     bubble = Bubble()
     overlay = IconOverlay.__new__(IconOverlay)
@@ -2086,6 +2088,7 @@ def test_agent_approval_bubble_notice_does_not_timeout() -> None:
     assert result == {"shown": True, "actionable": True}
     assert bubble.notice["timeout_ms"] == 0
     assert [label for label, _callback in bubble.notice["actions"]] == ["Approve", "Alternate option", "Decline"]
+    assert bubble.notice["cancel_on_close"] is False
     assert timer.starts == 0
     assert timer.stops >= 1
 

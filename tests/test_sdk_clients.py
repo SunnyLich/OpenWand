@@ -6,7 +6,7 @@ import unittest
 import urllib.request
 from unittest import mock
 
-from core.system import sdk_clients
+from core.system import sdk_clients, stoppable_http
 
 
 class SDKClientTests(unittest.TestCase):
@@ -41,9 +41,17 @@ class SDKClientTests(unittest.TestCase):
              mock.patch.dict(sys.modules, {"httpx": fake_httpx, "openai": fake_openai}):
             sdk_clients.openai_client(api_key="test")
 
-        self.assertEqual(httpx_calls, [{"trust_env": False}])
+        self.assertEqual(len(httpx_calls), 1)
+        self.assertIs(httpx_calls[0]["trust_env"], False)
         self.assertIn("http_client", openai_calls[0])
         self.assertIs(urllib.request.getproxies, urllib.request.getproxies_environment)
+
+    def test_both_model_sdks_follow_the_users_stop(self):
+        for client in (sdk_clients.openai_client(api_key="test"), sdk_clients.anthropic_client(api_key="test")):
+            hooks = client._client.event_hooks
+            self.assertEqual(len(hooks["request"]), 1)
+            self.assertEqual(hooks["response"], [stoppable_http._follow_stop_while_reading])
+            client.close()
 
     def test_existing_http_client_is_preserved(self):
         openai_calls = []
