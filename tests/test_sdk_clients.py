@@ -48,9 +48,7 @@ class SDKClientTests(unittest.TestCase):
 
     def test_both_model_sdks_follow_the_users_stop(self):
         for client in (sdk_clients.openai_client(api_key="test"), sdk_clients.anthropic_client(api_key="test")):
-            hooks = client._client.event_hooks
-            self.assertEqual(len(hooks["request"]), 1)
-            self.assertEqual(hooks["response"], [stoppable_http._follow_stop_while_reading])
+            self.assertEqual(client._client.event_hooks["request"], [stoppable_http.follow_stop])
             client.close()
 
     def test_existing_http_client_is_preserved(self):

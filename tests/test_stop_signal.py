@@ -7,6 +7,7 @@ import threading
 import time
 from collections.abc import Iterator
 
+import httpx
 import pytest
 
 from core.auth import copilot_client
@@ -130,6 +131,14 @@ def test_a_stop_ends_a_request_that_waits_on_a_connection_used_before(slow_model
                 client.get(f"{slow_model}/thinking")
             assert time.monotonic() - started < 3
         assert client.get(f"{slow_model}/short").text != first  # the next question gets a new one
+
+
+def test_a_model_that_says_nothing_still_runs_into_the_time_limit(slow_model: str) -> None:
+    with StopSignal().governs_this_thread(), httpx_client(timeout=0.5, trust_env=False) as client:
+        started = time.monotonic()
+        with pytest.raises(httpx.ReadTimeout):
+            client.get(f"{slow_model}/thinking")
+        assert 0.4 < time.monotonic() - started < 3
 
 
 def test_nothing_is_sent_after_a_stop(slow_model: str) -> None:

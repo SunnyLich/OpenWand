@@ -31,12 +31,12 @@ def httpx_client(**kwargs):
     """An HTTP client whose requests the user's Stop can cut short."""
     import httpx
 
-    from core.system.stoppable_http import stop_hooks
+    from core.system.stoppable_http import follow_stop
 
     install_proxy_guard()
     if disable_env_proxy_lookup():
         kwargs.setdefault("trust_env", False)
-    kwargs.setdefault("event_hooks", stop_hooks())
+    kwargs.setdefault("event_hooks", {"request": [follow_stop]})
     return httpx.Client(**kwargs)
 
 
@@ -44,9 +44,9 @@ def _sdk_http_client(sdk):
     """The HTTP client for a model SDK: that SDK's own defaults, plus the user's Stop."""
     if disable_env_proxy_lookup():
         return httpx_client()
-    from core.system.stoppable_http import stop_hooks
+    from core.system.stoppable_http import follow_stop
 
-    return sdk.DefaultHttpxClient(event_hooks=stop_hooks())
+    return sdk.DefaultHttpxClient(event_hooks={"request": [follow_stop]})
 
 
 def openai_client(**kwargs):
