@@ -454,7 +454,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 292
+      "node_count": 293
     },
     {
       "path": "tests/runtime/test_flows_live_voice.py",
@@ -619,7 +619,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 69
+      "node_count": 70
     },
     {
       "path": "tests/runtime/test_ui_host_runtime_status.py",
@@ -1279,7 +1279,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 53
+      "node_count": 60
     },
     {
       "path": "tests/test_builtin_model_tools.py",
@@ -1843,7 +1843,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 6
+      "node_count": 10
     },
     {
       "path": "tests/test_harness_clients.py",
@@ -1858,7 +1858,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 40
+      "node_count": 42
     },
     {
       "path": "tests/test_harness_controls.py",
@@ -1990,6 +1990,21 @@
       ],
       "schedule": "github-actions",
       "node_count": 3
+    },
+    {
+      "path": "tests/test_intent_picker_presence.py",
+      "kind": "pytest",
+      "scope": "component",
+      "behaviour": "internal",
+      "execution": "github_safe",
+      "category": "GI",
+      "platforms": [
+        "windows",
+        "linux",
+        "macos"
+      ],
+      "schedule": "github-actions",
+      "node_count": 18
     },
     {
       "path": "tests/test_interaction_driver.py",
@@ -2892,7 +2907,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 183
+      "node_count": 191
     },
     {
       "path": "tests/test_settings_env.py",

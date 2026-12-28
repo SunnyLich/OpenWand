@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+import time
 
 from PySide6.QtCore import QPoint, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import (
@@ -19,6 +20,7 @@ from PySide6.QtGui import (
     QFont,
     QFontDatabase,
     QFontMetrics,
+    QGuiApplication,
     QKeySequence,
     QPainter,
     QPalette,
@@ -31,6 +33,7 @@ from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QPlainTextEdit,
 import config
 from core.prompt_i18n import localize_intent_if_default
 from core.system.paths import ASSETS_DIR
+from ui import windows_popup_presence as presence
 from ui.i18n import current_language, t
 from ui.shared.theme import show_tooltip_text
 
@@ -100,6 +103,32 @@ def _restore_foreground_window(window_id: int) -> None:
     except Exception:
         # Focus restoration is best-effort; cancellation must always finish.
         return
+
+
+def _configured_global_hotkeys() -> frozenset[tuple[frozenset[str], str]]:
+    """Return OpenWand's own global hotkeys as (modifiers, key) pairs."""
+    from core.action_files.store import configured_caller_rows
+    from core.hotkeys import is_safe_global_hotkey
+
+    combos = [
+        str(row.get(field) or "")
+        for row in configured_caller_rows(config)
+        for field in ("hotkey", "hotkey_2")
+    ]
+    combos.extend(
+        value
+        for name, value in vars(config).items()
+        if name.startswith("HOTKEY_") and isinstance(value, str)
+    )
+    aliases = {"control": "ctrl", "cmd": "win", "command": "win", "option": "alt"}
+    hotkeys = set()
+    for combo in combos:
+        if not is_safe_global_hotkey(combo):
+            continue
+        parts = [aliases.get(part.strip(), part.strip()) for part in combo.lower().split("+")]
+        modifiers = frozenset(part for part in parts if part in {"ctrl", "alt", "shift", "win"})
+        hotkeys.update((modifiers, part) for part in parts if part and part not in modifiers)
+    return frozenset(hotkeys)
 
 
 def _build_rows(
@@ -285,6 +314,10 @@ _BADGE_R       = 0
 _BADGE_X       = _PAD_H
 _TEXT_X        = _PAD_H + 24
 _AUTO_CLOSE_MS = 60000
+_PRESENCE_TICK_MS = 100
+_PRESENCE_START_TICKS = 15  # time allowed for the first picture to reach the screen
+_PRESENCE_LOST_TICKS = 3    # ignore a brief flicker once the picker has been seen
+_UI_STALL_SECONDS = 1.0
 _INPUT_EXTRA   = 0        # the one-line input is part of the normal picker height
 _INPUT_MIN_H   = 36
 _INPUT_MAX_H   = 118      # fallback when usable screen geometry is unavailable
@@ -799,6 +832,15 @@ class IntentOverlay(QWidget):
         self._user_interacted = False
         self._was_activated = False   # macOS: dismiss on focus-out once activated
         self._kb_hook = None
+        self._capture_hwnd = 0
+        self._capture_source_hwnd = 0
+        self._capture_hotkeys: frozenset[tuple[frozenset[str], str]] = frozenset()
+        self._painting = False
+        self._painted = False
+        self._was_foreground = False
+        self._was_seen = False
+        self._presence_misses = 0
+        self._ui_beat = 0.0
         self._overlay_grabbed_keyboard = False
         self._input_grabbed_keyboard = False
         self._drop_next_keypress = False
@@ -825,6 +867,9 @@ class IntentOverlay(QWidget):
             getattr(config, "INTENT_OVERLAY_TIMEOUT_MS", _AUTO_CLOSE_MS)
         )
         self._restart_timer()
+        self._presence_timer = QTimer(self)
+        self._presence_timer.setInterval(_PRESENCE_TICK_MS)
+        self._presence_timer.timeout.connect(self._check_presence)
 
     def _restart_timer(self) -> None:
         """Restart the auto-close countdown after a user interaction."""
@@ -1243,6 +1288,7 @@ class IntentOverlay(QWidget):
 
     def paintEvent(self, _event):
         """Paint event."""
+        self._painting = True
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         palette = _theme_palette()
@@ -1378,6 +1424,8 @@ class IntentOverlay(QWidget):
             )
 
         p.end()
+        self._painting = False
+        self._painted = True
 
     def _paint_conversation_selector(
         self,
@@ -2833,43 +2881,19 @@ class IntentOverlay(QWidget):
         if self._custom_mode:
             self._focus_custom_input()
             return
-        if _IS_WIN:
+        if self._has_native_window():
+            source = presence.foreground_window()
+            self._capture_source_hwnd = (
+                self._target_hwnd if presence.is_own_window(source) else source
+            )
             self._win_force_foreground()
-        else:
+        elif not _IS_WIN:
             self.activateWindow()
             self._focus_overlay()
+        if self._handled or not self._interaction_started:
+            return  # Taking focus can close the picker before this call returns.
         if _IS_WIN:
-            import keyboard  # type: ignore
-
-            def _on_key_event(e):
-                """Forward suppressed Windows key-down events to the Qt thread."""
-                if (
-                    not e
-                    or getattr(e, "event_type", None) != "down"
-                    or not getattr(e, "name", None)
-                    or self._closed
-                    or self._handled
-                    or self._custom_mode
-                ):
-                    return True  # A stale global hook must never swallow typing.
-                self._raw_key.emit(e.name)
-                return False
-
-            # Capture only overlay command keys. A suppress-all hook can swallow
-            # modifier key-up events from the hotkey that opened the picker,
-            # leaving Windows with a stuck modifier after the overlay closes.
-            hooks = []
-            for name in self._raw_shortcut_names():
-                try:
-                    # keyboard stores removers by callback identity. Reusing one
-                    # callback for every key makes the second unhook raise and
-                    # leaves all remaining global suppressors installed.
-                    def callback(event):
-                        return _on_key_event(event)
-                    hooks.append(keyboard.on_press_key(name, callback, suppress=True))
-                except Exception:
-                    pass
-            self._kb_hook = hooks
+            self._install_key_capture()
         else:
             # Keep overlay-local keys in Qt on Unix-like desktops. A second
             # pynput listener inside the UI process is fragile in frozen Linux
@@ -2891,6 +2915,125 @@ class IntentOverlay(QWidget):
         elif not _IS_MAC:
             for delay_ms in (25, 75, 150):
                 QTimer.singleShot(delay_ms, self._focus_overlay)
+
+    def _has_native_window(self) -> bool:
+        """Return whether this picker is a real window on the Windows desktop.
+
+        With Qt's offscreen backend (tests, scripted runs) nobody can see the
+        picker, so it must never touch the user's keyboard or focus.
+        """
+        return _IS_WIN and QGuiApplication.platformName() == "windows"
+
+    def _install_key_capture(self) -> None:
+        """Route the picker's own keys here while Windows really displays it."""
+        if not self._has_native_window():
+            return
+        import keyboard  # type: ignore
+
+        names = self._raw_shortcut_names()
+        accepted = {*names, "esc", "spacebar"}
+        self._capture_hwnd = int(self.winId())
+        self._capture_hotkeys = _configured_global_hotkeys()
+        self._was_seen = False
+        self._presence_misses = 0
+        self._ui_beat = time.monotonic()
+        self._user_moved_on()
+        presence.mouse_pressed_outside()  # Forget clicks from before the picker.
+        self._presence_timer.start()
+
+        def _on_key_event(name, e):
+            """Forward suppressed Windows key-down events to the Qt thread."""
+            if not e or getattr(e, "event_type", None) != "down":
+                return True
+            # keyboard matches scan codes, and 1-8 share theirs with the arrow,
+            # Home, End and Page Down keys. The picker has no use for those.
+            if str(getattr(e, "name", None) or "").lower() not in accepted:
+                return True
+            if not self._may_capture_key(name):
+                return True  # Never swallow typing meant for another app.
+            try:
+                self._raw_key.emit(e.name)
+            except RuntimeError:
+                return True  # Qt already destroyed the picker.
+            return False
+
+        # Capture only overlay command keys. A suppress-all hook can swallow
+        # modifier key-up events from the hotkey that opened the picker,
+        # leaving Windows with a stuck modifier after the overlay closes.
+        hooks = []
+        for name in names:
+            try:
+                # keyboard stores removers by callback identity. Reusing one
+                # callback for every key makes the second unhook raise and
+                # leaves all remaining global suppressors installed.
+                def callback(event, name=name):
+                    return _on_key_event(name, event)
+                hooks.append(keyboard.on_press_key(name, callback, suppress=True))
+            except Exception:
+                pass
+        self._kb_hook = hooks
+
+    def _may_capture_key(self, name: str) -> bool:
+        """Decide on the keyboard-hook thread whether one key belongs to the picker.
+
+        This asks Windows at the moment of the key press instead of trusting
+        that a show, hide or release message arrived. It must not call Qt.
+        """
+        if self._closed or self._handled or self._custom_mode or not self._painted:
+            return False
+        if time.monotonic() - self._ui_beat > _UI_STALL_SECONDS:
+            return False  # The picker cannot react, so it must not take keys.
+        if (presence.pressed_modifiers(), name) in self._capture_hotkeys:
+            return False  # Let Windows deliver OpenWand's own hotkey.
+        return not self._user_moved_on() and presence.is_seen(self._capture_hwnd)
+
+    def _user_moved_on(self) -> bool:
+        """Return whether typing now goes to an app chosen after the picker opened."""
+        foreground = presence.foreground_window()
+        if not foreground:
+            return False
+        if presence.is_own_window(foreground):
+            self._was_foreground = True
+            return False
+        if not self._capture_source_hwnd:
+            self._capture_source_hwnd = foreground  # Nothing was in front at first.
+        # Windows can refuse to focus the picker. The app that was in front
+        # then stays in front, and the picker's keys still belong to it.
+        return self._was_foreground or foreground != self._capture_source_hwnd
+
+    def _check_presence(self) -> None:
+        """Close the picker by itself once the user can no longer see or use it."""
+        self._ui_beat = time.monotonic()
+        if self._handled or not self.isVisible():
+            self._presence_timer.stop()
+            return
+        if self._painting:
+            self._painted = False  # paintEvent raised, so the picker is blank.
+        clicked_elsewhere = presence.mouse_pressed_outside()
+        if self._custom_mode:
+            # Typing needs real focus here, and losing it closes the picker. Do
+            # not discard a half-written prompt because a window covers it.
+            present = presence.is_displayed(self._capture_hwnd)
+        else:
+            focused = presence.is_own_window(presence.foreground_window())
+            if clicked_elsewhere and not focused:
+                self._cancel()
+                return
+            present = not self._user_moved_on() and presence.is_seen(self._capture_hwnd)
+        if present and self._painted:
+            self._was_seen = True
+            self._presence_misses = 0
+            return
+        self._presence_misses += 1
+        if self._presence_misses >= (
+            _PRESENCE_LOST_TICKS if self._was_seen else _PRESENCE_START_TICKS
+        ):
+            print(
+                "[openwand-intent] picker is not on screen; closing it and releasing its keys",
+                file=sys.stderr,
+                flush=True,
+            )
+            self._cancel()
 
     def showEvent(self, event):
         """Show event."""
@@ -2939,6 +3082,8 @@ class IntentOverlay(QWidget):
     def hideEvent(self, event):
         """Treat unexpected hides as cancellation so the icon returns idle."""
         self._unhook()
+        self._presence_timer.stop()
+        self._painted = False
         # A non-activating disabled Popup can be hidden by Qt before the native
         # context capture completes (notably under the offscreen Windows
         # backend). It is intentionally inert at this point, so the hide cannot

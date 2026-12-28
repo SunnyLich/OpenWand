@@ -3396,6 +3396,7 @@ class QtProtocolHost:
         defer_focus: bool = False,
         action_provider: dict[str, Any] | None = None,
         tool_snapshot: dict[str, Any] | None = None,
+        invocation: int = 0,
     ) -> dict[str, Any]:
         """Show intent."""
         from ui.intent_overlay import IntentOverlay
@@ -3500,10 +3501,18 @@ class QtProtocolHost:
         self._intent.context_source_reenabled.connect(_context_source_reenabled)
         def _cancelled() -> None:
             self._apply_cancelled_intent_conversation_choice(self._intent)
-            self.emit("ui.intent.cancelled", {"caller_idx": caller_idx})
+            self.emit(
+                "ui.intent.cancelled",
+                {"caller_idx": caller_idx, "invocation": invocation},
+            )
 
         self._intent.cancelled.connect(_cancelled)
-        self._intent.destroyed.connect(lambda: setattr(self, "_intent", None))
+        # Qt destroys a replaced picker after the new one is already open, so
+        # only the picker that is still current may clear the reference.
+        shown = self._intent
+        shown.destroyed.connect(
+            lambda *_: setattr(self, "_intent", None) if self._intent is shown else None
+        )
         self._intent.show()
         self._intent.raise_()
         if sys.platform != "win32":

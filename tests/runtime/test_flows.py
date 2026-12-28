@@ -5650,6 +5650,38 @@ def test_intent_cancel_after_show_does_not_recapture_screenshot(monkeypatch):
     assert not ui.calls_for("ui.chat.add_conversation")
 
 
+def test_late_cancel_of_the_replaced_picker_does_not_drop_the_new_hotkey_press():
+    """The second press opened nothing when the old picker closed meanwhile."""
+    snapshots: list[int] = []
+    ui = FakeWorker()
+
+    def context(params: dict[str, Any]) -> dict[str, Any]:
+        """Close the first picker while the second press reads the source app."""
+        snapshots.append(1)
+        if len(snapshots) == 2:
+            first = ui.last_call("ui.show_intent")["params"]
+            ui.emit("ui.intent.cancelled", {"invocation": first.get("invocation", 0)})
+        return context_handler(selected="")(params)
+
+    native = FakeWorker({"native.context.snapshot": context})
+    with caller_config([{"paste_back": False, "context_screenshot": "off"}]):
+        flow, _native, ui, _brain, _audio = make_flow(native=native, ui=ui)
+        flow.begin_caller(0)
+        flow.begin_caller(0)
+
+        shown = [call["params"].get("invocation") for call in ui.calls_for("ui.show_intent")]
+        assert len(shown) == 2 and shown[0] != shown[1]
+        assert len(ui.calls_for("ui.intent.activate")) == 2
+
+        # A cancellation that arrives after the replacement is just as stale.
+        ui.emit("ui.intent.cancelled", {"invocation": shown[0]})
+        assert flow._pending is not None and flow._is_current(shown[1])
+
+        ui.emit("ui.intent.cancelled", {"invocation": shown[1]})
+        assert flow._pending is None and not flow._is_current(shown[1])
+        assert ui.last_call("ui.overlay.state")["params"] == {"state": "idle"}
+
+
 def test_intent_cancel_stops_prefetch_before_browser_fetch():
     """Verify Escape cancellation prevents later prefetch stages."""
     rows = [

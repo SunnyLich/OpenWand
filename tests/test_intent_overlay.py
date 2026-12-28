@@ -2595,6 +2595,7 @@ def test_windows_picker_hooks_release_every_letter_and_pass_stale_events(qapp, m
         remove()
     monkeypatch.setitem(sys.modules, "keyboard", SimpleNamespace(on_press_key=register, unhook=unhook))
     monkeypatch.setattr(module, "_IS_WIN", True)
+    monkeypatch.setattr(overlay, "_has_native_window", lambda: True)
     monkeypatch.setattr(overlay, "_win_force_foreground", lambda: None)
     monkeypatch.setattr(overlay, "_focus_overlay", lambda: None)
     try:

@@ -243,6 +243,8 @@ class PendingInvocation:
     initial_context_at_unix_ns: int = 0
     intent_shown_at_unix_ns: int = 0
     context_ready_at_unix_ns: int = 0
+    # Generation of the hotkey press that opened the picker (0 when unknown).
+    invocation: int = 0
 
 
 @dataclass
@@ -662,17 +664,26 @@ class FlowController:
             tool_choices,
         )
 
-    def _on_intent_cancelled(self, _data: dict[str, Any], _req_id: Any = None) -> None:
+    def _on_intent_cancelled(self, data: dict[str, Any], _req_id: Any = None) -> None:
         """Handle intent cancelled events."""
         with self._lock:
             pending_capture = dict(self._pending_context_capture or {})
         if pending_capture.get("surface") == "intent":
             return
+        invocation = int((data or {}).get("invocation") or 0)
         with self._lock:
+            # A second hotkey press reads the source app before it replaces the
+            # open picker. If the old picker closes meanwhile, its cancellation
+            # must not discard the newer press, or nothing would open.
+            superseded = bool(invocation) and invocation != self._current_generation
             pending = self._pending
+            if superseded and pending is not None and pending.invocation != invocation:
+                return
             self._pending = None
         if pending is not None:
             pending.context_ready.set()
+        if superseded:
+            return
         self._new_generation()
         self._set_idle()
 
@@ -1584,6 +1595,7 @@ class FlowController:
             screenshot_tool_b64=screenshot_tool_b64,
             invoked_at_unix_ns=invoked_at_unix_ns,
             initial_context_at_unix_ns=time.time_ns(),
+            invocation=generation,
         )
         target_id = self._intent_target_id(initial_context)
         pending.intent_target_pid = target_id
@@ -1605,6 +1617,7 @@ class FlowController:
                 ),
                 "action_provider": pending.action_provider_context,
                 "defer_focus": True,
+                "invocation": generation,
             },
             timeout=30.0,
         )
