@@ -6733,7 +6733,6 @@ Esta acción no se puede deshacer. No se eliminarán los archivos de origen de C
     <message><source>ON</source><translation>ACTIVADO</translation></message>
     <message><source>Rewrite</source><translation>Reescribir</translation></message>
     <message><source>MCP server request</source><translation>Solicitud del servidor MCP</translation></message>
-    <message><source>ChatGPT needs your input</source><translation>ChatGPT necesita tu respuesta</translation></message>
     <message><source>Open in browser</source><translation>Abrir en el navegador</translation></message>
     <message><source>{server} needs your input</source><translation>{server} necesita tu respuesta</translation></message>
     <message><source>Download installer</source><translation>Descargar instalador</translation></message>
@@ -6940,5 +6939,19 @@ OpenWand se cerrará para completar el restablecimiento. Ábrelo de nuevo para e
     <message><source>Could not open a terminal for the installation.</source><translation>No se pudo abrir un terminal para la instalación.</translation></message>
     <message><source>ChatGPT needs the Codex CLI, which is not installed. Open Settings &gt; General and click Install Codex CLI.</source><translation>ChatGPT necesita Codex CLI, que no está instalado. Abre Configuración &gt; General y haz clic en «Instalar Codex CLI».</translation></message>
     <message><source>Claude Agent needs Claude Code, which is not installed. Open Settings &gt; General and click Install Claude Code.</source><translation>Claude Agent necesita Claude Code, que no está instalado. Abre Configuración &gt; General y haz clic en «Instalar Claude Code».</translation></message>
+    <message><source>{name} wants to run a command.</source><translation>{name} quiere ejecutar un comando.</translation></message>
+    <message><source>{name} wants to change files.</source><translation>{name} quiere modificar archivos.</translation></message>
+    <message><source>{name} wants more access.</source><translation>{name} quiere más acceso.</translation></message>
+    <message><source>{name} wants to use {tool}.</source><translation>{name} quiere usar {tool}.</translation></message>
+    <message><source>{name} wants to carry out its plan.</source><translation>{name} quiere llevar a cabo su plan.</translation></message>
+    <message><source>Why: {reason}</source><translation>Motivo: {reason}</translation></message>
+    <message><source>Folder:</source><translation>Carpeta:</translation></message>
+    <message><source>Run this command?</source><translation>¿Ejecutar este comando?</translation></message>
+    <message><source>Allow this access?</source><translation>¿Permitir este acceso?</translation></message>
+    <message><source>Allow this tool?</source><translation>¿Permitir esta herramienta?</translation></message>
+    <message><source>Carry out this plan?</source><translation>¿Llevar a cabo este plan?</translation></message>
+    <message><source>Or type your own answer</source><translation>O escribe tu propia respuesta</translation></message>
+    <message><source>Selection captured from the last focused app but not attached. Toggle Selection on to attach it.</source><translation>Se ha capturado la selección de la última aplicación activa, pero no se ha adjuntado. Activa Selección para adjuntarla.</translation></message>
+    <message><source>Earlier selection available but not attached (it may no longer be highlighted). Toggle Selection on to attach it.</source><translation>Hay una selección anterior disponible, pero no adjunta (puede que ya no esté resaltada). Activa Selección para adjuntarla.</translation></message>
   </context>
 </TS>

@@ -1509,6 +1509,155 @@ def test_stream_total_timeout_cancels_active_brain_request(monkeypatch):
         worker.shutdown()
 
 
+def _brain_that_asks(tmp_path) -> tuple[WorkerClient, dict]:
+    """The real brain, and a request in which it asks before it creates a file."""
+    root = tmp_path / "allowed"
+    root.mkdir()
+    settings = tmp_path / "file-settings.env"
+    settings.write_text(f"TOOL_FILE_ROOTS={root}\n", encoding="utf-8")
+    worker = _worker("runtime.workers.brain_host", "brain", env={
+        "OPENWAND_DATA_ROOT": str(tmp_path / "data"), "OPENWAND_SETTINGS_ENV_PATH": str(settings),
+        "TOOL_FILE_ROOTS": str(root),
+    })
+    return worker, {
+        "name": "create_file",
+        "inputs": {"path": str(root / "new.txt"), "content": "written"},
+        "access_mode": "ask",
+    }
+
+
+def test_time_the_user_takes_to_decide_is_not_the_brains(tmp_path):
+    """The brain stays reachable while a window is open, and the wait uses up none of its time limit."""
+    brain, request = _brain_that_asks(tmp_path)
+    reached = []
+
+    def on_event(event, data, _req_id):
+        if event == "live_file.approval.request":
+            time.sleep(2.0)  # longer than both limits below
+            reached.append(brain.call("brain.ping", timeout=5)["pong"])
+            brain.call(
+                "brain.live_file.approval.respond", {"approval_id": data["approval_id"], "approved": True}, timeout=5,
+            )
+
+    try:
+        assert brain.call("brain.ping", timeout=15)["pong"] is True
+        brain.call_with_events(
+            "brain.debug.live_file.execute", request, timeout=1.0, total_timeout=1.5, on_event=on_event,
+        )
+        assert reached == [True]
+        assert Path(request["inputs"]["path"]).read_text(encoding="utf-8") == "written"
+    finally:
+        brain.shutdown()
+
+
+@pytest.mark.skipif(importlib.util.find_spec("PySide6") is None, reason="PySide6 not installed")
+@pytest.mark.parametrize("how", ["stop", "new question"])
+def test_an_open_approval_goes_when_its_answer_is_over(tmp_path, configured_worker_env, how):
+    """The real bubble's Stop and a newer question both end the work that waits for an approval, window and all."""
+    from runtime.supervisor.flows import FlowController
+
+    class Nothing:
+        def call(self, _method, _params=None, *, timeout=30.0, wait=True):
+            return {}
+
+        def on_event(self, _event, _handler):
+            pass
+
+    brain, request = _brain_that_asks(tmp_path)
+    ui = _worker("runtime.workers.ui_host", "ui", env={
+        **configured_worker_env, "OPENWAND_DATA_ROOT": str(tmp_path / "ui-data"),
+        "OPENWAND_RUN_LOG_DIR": str(tmp_path / "logs"),
+        "QT_QPA_PLATFORM": "offscreen", "OPENWAND_UI_DEBUG_METHODS": "1",
+    })
+    flow = FlowController(native=Nothing(), ui=ui, brain=brain, audio=Nothing(), run_async=True)
+    asked = threading.Event()
+
+    def on_event(event, payload, _req_id=None):
+        if event == "live_file.approval.request":
+            asked.set()
+            flow._handle_live_file_approval_request(payload)
+
+    def work(generation):
+        flow._brain_reply_call_with_events(
+            "brain.debug.live_file.execute", request, timeout=60, on_event=on_event, generation=generation,
+        )
+
+    def bubble_asks():
+        return "new.txt" in str(ui.call("ui.debug.bubble.snapshot", timeout=5).get("text"))
+
+    try:
+        assert ui.call("ui.ping", timeout=30)["pong"] is True
+        flow.start()
+        answer = threading.Thread(target=work, args=(flow._new_generation(),), daemon=True)
+        answer.start()
+        assert asked.wait(20)
+        deadline = time.monotonic() + 10
+        while not bubble_asks() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        ui.call("ui.reply.notice", {"text": "Something else happened"}, timeout=5)
+        assert bubble_asks()
+
+        started = time.monotonic()
+        if how == "stop":
+            ui.call("ui.debug.bubble.stop.click", timeout=5)
+        else:
+            flow._new_generation()
+        answer.join(5)
+
+        assert not answer.is_alive() and time.monotonic() - started < 5
+        assert not Path(request["inputs"]["path"]).exists()
+        assert not bubble_asks()
+        assert flow._open_decisions == {}
+    finally:
+        ui.shutdown()
+        brain.shutdown()
+
+
+_WINDOWS_THAT_WAIT = {
+    "approval": ("ui.live_file.approval.request", {"kind": "command", "asker": "Claude", "diff": "npm test"}),
+    "question": (
+        "ui.live_file.approval.request",
+        {"kind": "user_input", "asker": "Claude", "questions": [{"id": "q", "question": "Which?"}]},
+    ),
+    "form": ("ui.live_file.approval.request", {"kind": "mcp_elicitation", "server_name": "files", "message": "Where?"}),
+    "privacy review": ("ui.privacy.review.request", {"count": 1, "scrubbed_preview": "text"}),
+}
+
+
+@pytest.mark.skipif(importlib.util.find_spec("PySide6") is None, reason="PySide6 not installed")
+def test_the_app_reaches_the_ui_while_a_window_waits_for_the_user(tmp_path, configured_worker_env):
+    """Qt doesn't run a timer inside itself: such a window used to keep every other request waiting."""
+    ui = _worker("runtime.workers.ui_host", "ui", env={
+        **configured_worker_env, "OPENWAND_DATA_ROOT": str(tmp_path / "data"),
+        "OPENWAND_RUN_LOG_DIR": str(tmp_path / "logs"), "QT_QPA_PLATFORM": "offscreen",
+    })
+    try:
+        assert ui.call("ui.ping", timeout=30)["pong"] is True
+        for name, (method, params) in _WINDOWS_THAT_WAIT.items():
+            decided = {}
+
+            def ask(method=method, params=params, name=name, decided=decided):
+                decided.update(ui.call(method, {**params, "approval_id": name}, timeout=30))
+
+            window = threading.Thread(target=ask, daemon=True)
+            window.start()
+            time.sleep(0.5)
+            assert ui.call("ui.ping", timeout=5)["pong"] is True, name
+            assert window.is_alive(), f"{name} did not wait: {decided}"
+
+            deadline = time.monotonic() + 10
+            while not ui.call("ui.decision.close", {"approval_id": name}, timeout=5)["closed"]:
+                assert time.monotonic() < deadline, f"{name} never opened"
+                time.sleep(0.05)
+            window.join(5)
+            assert decided["approved"] is False, name
+
+            # One that comes only after nobody waits for it any more doesn't open at all.
+            assert ui.call(method, {**params, "approval_id": name}, timeout=5)["approved"] is False
+    finally:
+        ui.shutdown()
+
+
 def test_live_file_edit_crosses_real_brain_approval_boundary(tmp_path):
     """A real brain request cannot edit until its matching approval is resolved."""
     repo = Path(__file__).resolve().parents[2]

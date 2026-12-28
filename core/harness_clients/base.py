@@ -6,9 +6,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from core.harness_clients.converter import AskUser, HarnessTurn
+
 HarnessEventKind = Literal["reply", "thought", "progress", "status", "image", "activity"]
 EventCallback = Callable[["HarnessEvent"], None]
-ApprovalCallback = Callable[[dict[str, Any]], bool | dict[str, Any]]
 
 
 @dataclass(frozen=True)
@@ -52,13 +53,6 @@ def emit(callback: EventCallback | None, kind: HarnessEventKind, text: object) -
         callback(HarnessEvent(kind=kind, text=value))
 
 
-def approval_allowed(result: bool | dict[str, Any]) -> bool:
-    """Normalize OpenWand approval callback results."""
-    if isinstance(result, dict):
-        return bool(result.get("approved"))
-    return bool(result)
-
-
 def run_harness(
     provider: str,
     prompt: str,
@@ -67,42 +61,35 @@ def run_harness(
     session_id: str = "",
     cwd: str | Path | None = None,
     on_event: EventCallback | None = None,
-    approval_callback: ApprovalCallback | None = None,
+    approval_callback: AskUser | None = None,
     images: Sequence[str] = (),
     screen_guide_callback: Callable[[dict], object] | None = None,
     screen_guide_apps: Sequence[str] = (),
 ) -> HarnessResult:
     """Run one turn through the selected local agent harness.
 
-    ``images`` are local files attached to the turn's input; only the codex
-    harness ingests them today, and callers own the files' cleanup.
+    ``images`` are local files attached to the turn's input; callers own their
+    cleanup. When the user stops the question, the agent is stopped too and this
+    raises ``StoppedByUser``.
     """
+    turn = HarnessTurn(
+        on_event=on_event,
+        ask_user=approval_callback,
+        images=images,
+        screen_guide=screen_guide_callback,
+        screen_guide_apps=screen_guide_apps,
+    )
     selected = str(provider or "").strip().lower()
     if selected == "codex":
-        from core.harness_clients.codex import run_codex
-
-        return run_codex(
-            prompt,
-            model=model,
-            session_id=session_id,
-            cwd=cwd,
-            on_event=on_event,
-            approval_callback=approval_callback,
-            images=images,
-            screen_guide_callback=screen_guide_callback,
-            screen_guide_apps=screen_guide_apps,
-        )
-    if selected == "claude":
-        from core.harness_clients.claude import run_claude
-
-        return run_claude(
-            prompt,
-            model=model,
-            session_id=session_id,
-            cwd=cwd,
-            on_event=on_event,
-            approval_callback=approval_callback,
-            screen_guide_callback=screen_guide_callback,
-            screen_guide_apps=screen_guide_apps,
-        )
-    raise ValueError(f"unsupported harness provider: {provider!r}")
+        from core.harness_clients.codex import run_codex as run
+    elif selected == "claude":
+        from core.harness_clients.claude import run_claude as run
+    else:
+        raise ValueError(f"unsupported harness provider: {provider!r}")
+    try:
+        result = run(prompt, turn, model=model, session_id=session_id, cwd=cwd)
+    except Exception:
+        turn.stop.raise_if_stopped()  # an agent that is cut short may call that an error
+        raise
+    turn.stop.raise_if_stopped()
+    return result

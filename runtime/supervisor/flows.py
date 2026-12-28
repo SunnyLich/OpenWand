@@ -392,6 +392,8 @@ class FlowController:
         self._background_task_watchers: set[str] = set()
         self._active_reply_stream_id: Any = None
         self._active_reply_stream_generation = 0
+        # Windows that wait for the user, by approval id, with the answer each one belongs to.
+        self._open_decisions: dict[str, int] = {}
         self._active_chat_reply: tuple[int, str] | None = None
         self._reply_thought_parser = None
         self._tts_lock = threading.RLock()
@@ -2303,7 +2305,7 @@ class FlowController:
         except Exception as exc:  # noqa: BLE001 - retain the user's popup for retry
             message = f"Rewrite failed: {self._friendly_error(exc)}"
             if getattr(exc, "user_cancelled", False):
-                log.info("rewrite annotation cancelled in the review before sending")
+                log.info("rewrite annotation cancelled by the user")
                 message = "Cancelled"
             else:
                 log.exception("rewrite annotation generation failed")
@@ -2625,6 +2627,7 @@ class FlowController:
                 target = self._active_reply_stream_id
                 self._active_reply_stream_id = None
                 self._active_reply_stream_generation = 0
+        self._close_ended_decisions()
         if target is not None:
             self._safe_call(
                 self.brain,
@@ -5907,7 +5910,7 @@ class FlowController:
             if cancelled():
                 return
             if getattr(exc, "user_cancelled", False):
-                log.info("chat request cancelled in the review before sending")
+                log.info("chat request cancelled by the user")
                 self._finish_cancelled_chat_reply(request_id)
                 return
             log.exception("chat request failed")
@@ -7235,7 +7238,7 @@ class FlowController:
             slow_notice_timer.cancel()
             review_cancelled = bool(getattr(exc, "user_cancelled", False))
             if review_cancelled:
-                log.info("query cancelled in the review before sending")
+                log.info("query cancelled by the user")
             else:
                 log.exception("brain query failed after %.2fs", time.monotonic() - query_started)
             stopped = not self._is_current(gen) or self._reply_bubble_cancelled(gen)
@@ -7469,7 +7472,7 @@ class FlowController:
             )
         except Exception as exc:  # noqa: BLE001 - surface route/config failures in the UI
             if getattr(exc, "user_cancelled", False):
-                log.info("rewrite cancelled in the review before sending")
+                log.info("rewrite cancelled by the user")
                 if self._is_current(gen):
                     self._safe_call(self.ui, "ui.reply.reset", timeout=30.0)
                     self._set_idle()
@@ -7881,12 +7884,28 @@ class FlowController:
                     timeout=5.0,
                 )
 
+        def on_reply_event(event: str, payload: Any, req_id: Any = None) -> None:
+            approval_id = str(payload.get("approval_id") or "") if isinstance(payload, dict) else ""
+            if not approval_id:
+                on_event(event, payload, req_id)
+                return
+            with self._lock:
+                if self._answer_is_over(generation):
+                    return
+                self._open_decisions[approval_id] = generation
+            try:
+                # Opens a window and returns once it is closed again.
+                on_event(event, payload, req_id)
+            finally:
+                with self._lock:
+                    self._open_decisions.pop(approval_id, None)
+
         try:
             return self._brain_call_with_events(
                 method,
                 params,
                 timeout=timeout,
-                on_event=on_event,
+                on_event=on_reply_event,
                 on_started=on_started,
             )
         finally:
@@ -7894,6 +7913,20 @@ class FlowController:
                 if self._active_reply_stream_id == stream_id:
                     self._active_reply_stream_id = None
                     self._active_reply_stream_generation = 0
+
+    def _answer_is_over(self, generation: int) -> bool:
+        """Whether the user stopped this answer or has asked something newer. Call it with the lock held."""
+        return generation != self._current_generation or generation == self._reply_bubble_cancelled_generation
+
+    def _close_ended_decisions(self) -> None:
+        """Take down the windows that wait for a decision on an answer that is over."""
+        with self._lock:
+            ended = [
+                approval_id for approval_id, generation in self._open_decisions.items()
+                if self._answer_is_over(generation)
+            ]
+        for approval_id in ended:
+            self._fire(self.ui, "ui.decision.close", {"approval_id": approval_id})
 
     def _new_generation(self, *, chat_request_id: str = "") -> int:
         """Start a user action and cancel any reply that it supersedes."""
@@ -7908,6 +7941,7 @@ class FlowController:
                 self._reply_bubble_cancelled_generation = previous_generation
                 self._active_reply_stream_id = None
                 self._active_reply_stream_generation = 0
+        self._close_ended_decisions()
         if previous_target is not None:
             self._safe_call(
                 self.brain,
@@ -8121,6 +8155,13 @@ class FlowController:
             timeout=30.0,
         )
 
+    def _ask_in_window(self, method: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """Let the user decide in one of the UI's windows. Undecided for too long, the window goes."""
+        result = self._safe_call(self.ui, method, payload, timeout=600.0)
+        if result is None:
+            self._fire(self.ui, "ui.decision.close", {"approval_id": payload["approval_id"]})
+        return result if isinstance(result, dict) else {}
+
     def _handle_live_file_approval_request(self, payload: Any) -> None:
         """Ask the UI to approve a live model file edit, then answer the brain."""
         if not isinstance(payload, dict):
@@ -8128,17 +8169,9 @@ class FlowController:
         approval_id = str(payload.get("approval_id") or "")
         if not approval_id:
             return
-        result = self._safe_call(
-            self.ui,
-            "ui.live_file.approval.request",
-            payload,
-            timeout=600.0,
-        ) or {}
-        approved = bool(result.get("approved")) if isinstance(result, dict) else False
-        feedback = str(result.get("feedback") or "").strip() if isinstance(result, dict) else ""
-        response = dict(result) if isinstance(result, dict) else {}
-        response.pop("approved", None)
-        response.pop("feedback", None)
+        response = self._ask_in_window("ui.live_file.approval.request", payload)
+        approved = bool(response.pop("approved", False))
+        feedback = str(response.pop("feedback", "") or "").strip()
         response.pop("surface", None)
         response_params = {
             "approval_id": approval_id,
@@ -8160,15 +8193,10 @@ class FlowController:
         approval_id = str(payload.get("approval_id") or "")
         if not approval_id:
             return
-        result = self._safe_call(
-            self.ui,
-            "ui.screen_guide.review" if guide else "ui.privacy.review.request",
-            payload,
-            timeout=600.0,
-        ) or {}
-        decision = str(result.get("decision") or "").strip().lower() if isinstance(result, dict) else ""
+        result = self._ask_in_window("ui.screen_guide.review" if guide else "ui.privacy.review.request", payload)
+        decision = str(result.get("decision") or "").strip().lower()
         if decision not in {"redacted", "full", "cancel"}:
-            decision = "redacted" if isinstance(result, dict) and result.get("approved") else "cancel"
+            decision = "redacted" if result.get("approved") else "cancel"
         self._fire(
             self.brain,
             "brain.privacy.review.respond",
@@ -8188,13 +8216,13 @@ class FlowController:
         progress: Any = None,
         trace: Any = None,
     ) -> bool:
-        """End an action whose request the user stopped with "Cancel send".
+        """End an action whose request the user stopped, or whose review they answered with "Cancel send".
 
         Returns False for every real failure, which the caller reports itself.
         """
         if not getattr(exc, "user_cancelled", False):
             return False
-        log.info("action cancelled in the review before sending")
+        log.info("action cancelled by the user")
         if progress is not None:
             progress.advance(ActionProgressStage.CANCELLED, text)
         if trace is not None:
@@ -9878,23 +9906,21 @@ class FlowController:
             if linux_selection_off_by_default
             else ("on" if selected_context_text else "off")
         )
+        selected_warning = self._context_warning(
+            self._estimate_context_tokens(selected_context_text or stale_selected_text)
+        )
         if selected_context_text and linux_selection_off_by_default:
-            selected_warning = (
+            selected_off_note = t(
                 "Selection captured from the last focused app but not attached. "
                 "Toggle Selection on to attach it."
             )
-        elif selected_context_text:
-            selected_warning = self._context_warning(
-                self._estimate_context_tokens(selected_context_text),
-                available=True,
-            )
         elif stale_selected_text:
-            selected_warning = (
+            selected_off_note = t(
                 "Earlier selection available but not attached (it may no "
                 "longer be highlighted). Toggle Selection on to attach it."
             )
         else:
-            selected_warning = ""
+            selected_off_note = ""
 
         screenshot_state = "on" if (screenshot_mode == "auto" or (pending and pending.screenshot_b64)) else (
             "auto" if screenshot_mode == "model" else "off"
@@ -10018,6 +10044,7 @@ class FlowController:
                     selected_warning,
                     selected_redactions,
                 ),
+                "off_note": selected_off_note,
             },
             {
                 "id": "clipboard",

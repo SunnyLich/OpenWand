@@ -2489,6 +2489,42 @@ def test_intent_overlay_selection_toggle_can_disable_interactive_capture(qapp):
         _close_overlay_if_valid(overlay, qapp)
 
 
+def test_intent_overlay_says_a_source_is_left_out_only_while_it_is(qapp):
+    """The note for a source that is off, and the one about its cost, never show at the wrong time."""
+    from ui.intent_overlay import IntentOverlay
+
+    overlay = IntentOverlay(
+        context_items=[
+            {
+                "id": "selection", "key": "3", "label": "Selection", "state": "off", "capture_on_enable": False,
+                "preview": "last selected words", "off_note": "Not attached. Toggle Selection on.",
+                "warning": "This context source is large.",
+            },
+            {"id": "clipboard", "key": "4", "label": "Clipboard", "state": "off", "warning": "Large as well."},
+        ]
+    )
+
+    def notes() -> list[str]:
+        """What the user reads when resting the mouse on each source in turn."""
+        qapp.processEvents()
+        overlay.grab()
+        found = [overlay._context_warning_at(rect.center()) for _item, rect in overlay._context_chip_rects(chips_top)]
+        return [note[1] if note else "" for note in found]
+
+    try:
+        overlay.show()
+        overlay.grab()
+        [(shown_at, _note)] = overlay._warning_rects
+        chips_top = shown_at.y()
+        assert notes() == ["Not attached. Toggle Selection on.", ""]
+        assert overlay._cycle_context_key("3") is True
+        assert notes() == ["This context source is large.", ""]
+        assert overlay._cycle_context_key("3") is True
+        assert notes() == ["Not attached. Toggle Selection on.", ""]
+    finally:
+        _close_overlay_if_valid(overlay, qapp)
+
+
 def test_intent_overlay_previews_wrap_to_two_lines(qapp):
     """Verify long context previews paint on two lines and short ones on one."""
     from PySide6.QtGui import QFontMetrics

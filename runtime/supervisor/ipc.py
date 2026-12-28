@@ -350,10 +350,7 @@ class WorkerClient:
             with self._scoped_event_lock:
                 scoped = self._scoped_event_handlers.get(req_id)
         if scoped is not None:
-            try:
-                scoped(event, data, req_id)
-            except Exception:  # noqa: BLE001
-                log.exception("%s scoped event handler failed for %s", self.spec.name, event)
+            scoped(event, data, req_id)
             return
         for handler in list(self._event_handlers.get(event, ())):
             try:
@@ -467,17 +464,21 @@ class WorkerClient:
         routing lets the supervisor decide whether those chunks belong to the
         overlay, chat, auth, or an agent run without changing the wire format.
 
+        ``on_event`` runs on this thread, so it may wait for the user: the thread
+        that reads from the worker stays free, and the app still hears it.
+
         ``timeout`` is an inactivity limit: every scoped event renews it.
         ``total_timeout`` is an independent hard limit and defaults to six times
-        the inactivity limit. Timed-out brain streams receive a cooperative
-        cancellation request instead of being abandoned without notification.
+        the inactivity limit. Neither runs while ``on_event`` does. Timed-out brain
+        streams receive a cooperative cancellation request instead of being
+        abandoned without notification.
         """
         self._ensure_started()
         rid = next(self._ids)
         req = protocol.make_request(rid, method, params or {})
         ev = threading.Event()
         wake = threading.Event()
-        activity_lock = threading.Lock()
+        arrived: deque[tuple[str, Any, Any]] = deque()
         last_activity = time.monotonic()
         idle_timeout = max(0.0, float(timeout))
         hard_timeout = (
@@ -490,11 +491,8 @@ class WorkerClient:
         slot: dict[str, Any] = {"event": ev, "resp": None, "wake": wake}
 
         def scoped_event(event: str, data: Any, req_id: Any) -> None:
-            nonlocal last_activity
-            with activity_lock:
-                last_activity = time.monotonic()
+            arrived.append((event, data, req_id))
             wake.set()
-            on_event(event, data, req_id)
 
         with self._pending_lock:
             self._pending[rid] = slot
@@ -517,17 +515,26 @@ class WorkerClient:
                     log.exception("%s stream start callback failed for %s", self.spec.name, method)
 
             timeout_kind = ""
-            while not ev.is_set():
-                now = time.monotonic()
-                with activity_lock:
-                    idle_deadline = last_activity + idle_timeout
-                deadline = min(idle_deadline, hard_deadline)
-                remaining = deadline - now
+            while True:
+                wake.clear()
+                answered = ev.is_set()  # looked at first: every event came in before the answer
+                while arrived:
+                    event, data, req_id = arrived.popleft()
+                    began = time.monotonic()
+                    try:
+                        on_event(event, data, req_id)
+                    except Exception:  # noqa: BLE001
+                        log.exception("%s scoped event handler failed for %s", self.spec.name, event)
+                    last_activity = time.monotonic()
+                    hard_deadline += last_activity - began
+                if answered:
+                    break
+                idle_deadline = last_activity + idle_timeout
+                remaining = min(idle_deadline, hard_deadline) - time.monotonic()
                 if remaining <= 0:
                     timeout_kind = "total" if hard_deadline <= idle_deadline else "idle"
                     break
                 wake.wait(remaining)
-                wake.clear()
 
             if timeout_kind:
                 with self._pending_lock:

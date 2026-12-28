@@ -15,11 +15,13 @@ import sys
 import threading
 import time
 import traceback
-from collections.abc import MutableMapping
+from collections import deque
+from collections.abc import Callable, Iterator, MutableMapping
+from contextlib import contextmanager
 from datetime import UTC
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from runtime import VERSION, protocol
 from runtime.bootstrap import configure_paths
@@ -34,6 +36,7 @@ from ui.agent.activity_i18n import (
     translate_agent_role,
     translate_agent_status,
 )
+from ui.approval_text import approval_text
 from ui.i18n import localize_widget_tree, t
 from ui.response_state import ResponseState
 from ui.shared.theme import is_dark_mode, theme_colors
@@ -162,7 +165,116 @@ def _privacy_category_label(category: str) -> str:
     return t(label)
 
 
-def _exec_review_dialog(dialog: Any) -> None:
+# Requests that wait for the user, for minutes if need be.
+_WAITS_FOR_USER = frozenset({
+    "ui.action.preview.request",
+    "ui.agent.approval.request",
+    "ui.live_file.approval.request",
+    "ui.privacy.review.request",
+    "ui.screen_guide.review",
+    "ui.screen_guide.start",
+})
+
+
+class _OpenDecision(NamedTuple):
+    """A window that waits for the user to decide."""
+
+    close: Callable[[], object]
+    show_in_chat: Callable[[], object] | None  # None if the chat window has no part in it
+
+
+_OPEN_DECISIONS: dict[str, _OpenDecision] = {}  # by approval id
+# The decisions nobody waits for any more, in case their window is still to open.
+_ENDED_DECISIONS: deque[str] = deque(maxlen=50)
+
+
+@contextmanager
+def _open_decision(
+    approval_id: str, close: Callable[[], object], show_in_chat: Callable[[], object] | None = None,
+) -> Iterator[None]:
+    """While a window waits for the user, let the app reach it."""
+    _OPEN_DECISIONS[approval_id] = _OpenDecision(close, show_in_chat)
+    try:
+        yield
+    finally:
+        _OPEN_DECISIONS.pop(approval_id, None)
+
+
+def _exec_decision(dialog: Any, approval_id: str) -> bool:
+    """Show a dialog until the user decides, or until nobody waits for the decision any more."""
+    from PySide6.QtWidgets import QDialog
+
+    if approval_id in _ENDED_DECISIONS:
+        return False
+    with _open_decision(approval_id, dialog.reject):
+        return dialog.exec() == QDialog.DialogCode.Accepted
+
+
+def _close_decision(approval_id: str) -> dict[str, Any]:
+    """Take down the window for a decision nobody waits for any more."""
+    _ENDED_DECISIONS.append(approval_id)
+    decision = _OPEN_DECISIONS.get(approval_id)
+    if decision is not None:
+        decision.close()
+    return {"closed": decision is not None}
+
+
+def _show_decisions_in_chat() -> None:
+    """Put what still waits for the user into a chat window that has just opened or was built again."""
+    for decision in list(_OPEN_DECISIONS.values()):
+        if decision.show_in_chat is not None:
+            decision.show_in_chat()
+
+
+class _QuestionFields:
+    """One question from an agent: its choices, and room for the user's own words where those are welcome."""
+
+    def __init__(self, question: dict[str, Any], dialog: Any, layout: Any) -> None:
+        from PySide6.QtWidgets import QButtonGroup, QCheckBox, QLabel, QLineEdit, QRadioButton
+
+        def add_text(text: str, indent: int = 0) -> None:
+            label = QLabel(text, dialog)
+            label.setWordWrap(True)
+            label.setIndent(indent)
+            layout.addWidget(label)
+
+        add_text(str(question.get("question") or question.get("header") or ""))
+        name = f"harnessQuestion_{question.get('id') or ''}"
+        options = [option for option in question.get("options") or [] if isinstance(option, dict)]
+        self._many = bool(question.get("multiSelect"))
+        self._choices: list[tuple[str, Any]] = []
+        group = QButtonGroup(dialog)
+        group.setExclusive(not self._many)
+        for option in options:
+            label = str(option.get("label") or "")
+            # An & would underline the next letter instead of showing.
+            choice = (QCheckBox if self._many else QRadioButton)(label.replace("&", "&&"), dialog)
+            choice.setObjectName(name)
+            choice.setChecked(not self._many and not self._choices)
+            group.addButton(choice)
+            layout.addWidget(choice)
+            if option.get("description"):
+                add_text(str(option["description"]), indent=24)  # under the choice's own words
+            self._choices.append((label, choice))
+        self._own = None
+        if not options or question.get("isOther"):
+            self._own = QLineEdit(dialog)
+            self._own.setObjectName(name)
+            if options:
+                self._own.setPlaceholderText(t("Or type your own answer"))
+            if question.get("isSecret"):
+                self._own.setEchoMode(QLineEdit.EchoMode.Password)
+            layout.addWidget(self._own)
+
+    def answers(self) -> list[str]:
+        """What the user chose. Their own words take the place of a single choice."""
+        own = [self._own.text().strip()] if self._own is not None and self._own.text().strip() else []
+        if own and not self._many:
+            return own
+        return [label for label, choice in self._choices if choice.isChecked()] + own
+
+
+def _exec_review_dialog(dialog: Any, approval_id: str) -> None:
     """Run a privacy review that leaves the screen at once when it closes.
 
     A screen guide may read the app's window right after the review, and Windows
@@ -172,7 +284,7 @@ def _exec_review_dialog(dialog: Any) -> None:
         from core.platform.windows_screen_guide import skip_fade_out
 
         skip_fade_out(int(dialog.winId()))
-    dialog.exec()
+    _exec_decision(dialog, approval_id)
 
 
 def _privacy_source_label(source: str) -> str:
@@ -536,38 +648,6 @@ def _bubble_has_active_prompt_reply(bubble: Any) -> bool:
         except Exception:
             return True
     return True
-
-
-def _live_file_approval_summary(params: dict[str, Any]) -> tuple[str, str, str]:
-    """Return action, path, and display text for live file approvals."""
-    details = params.get("details") if isinstance(params.get("details"), dict) else {}
-    action = str(params.get("action") or "file edit")
-    path = str(params.get("path") or details.get("path") or "").strip()
-    diff = str(params.get("diff") or details.get("diff") or "").strip()
-    plus = sum(1 for line in diff.splitlines() if line.startswith("+") and not line.startswith("+++"))
-    minus = sum(1 for line in diff.splitlines() if line.startswith("-") and not line.startswith("---"))
-    lines = [
-        t("OpenWand wants permission to modify a local file."),
-        t("Why: Files is set to ask before write, so OpenWand needs approval before changing disk."),
-    ]
-    if action:
-        lines.append(f"{t('Tool:')} {action}")
-    if path:
-        lines.append(f"{t('Target:')} {path}")
-    if "old_chars" in details or "new_chars" in details:
-        lines.append(
-            t("Change: replace {old} chars with {new} chars").format(
-                old=int(details.get("old_chars") or 0),
-                new=int(details.get("new_chars") or 0),
-            )
-        )
-    elif "chars" in details:
-        template = "Change: overwrite file with {chars} chars" if details.get("exists") else "Change: create file with {chars} chars"
-        lines.append(t(template).format(chars=int(details.get("chars") or 0)))
-    if diff:
-        lines.append(t("Diff: +{added} -{removed} lines").format(added=plus, removed=minus))
-    lines.append(t("Approve this file change?"))
-    return action, path, "\n".join(lines)
 
 
 def _ui_log_dir() -> Path:
@@ -2398,16 +2478,32 @@ class QtProtocolHost:
                 return
             if not isinstance(params, dict):
                 raise ValueError("params must be an object")
-            method_name = str(method)
-            self._active_dispatch_method = method_name
-            self._active_dispatch_started = time.monotonic()
+            if method in _WAITS_FOR_USER:
+                from PySide6.QtCore import QTimer
+
+                # Qt never runs a timer inside itself, and the pump that calls this is one: a window
+                # opened from here would keep every other request waiting until the user is done.
+                QTimer.singleShot(0, lambda: self._answer(req_id, method, params))
+                return
+        except Exception as exc:  # noqa: BLE001
+            traceback.print_exc()
+            self._respond(req_id, False, error=f"{type(exc).__name__}: {exc}")
+            return
+        self._answer(req_id, str(method), params)
+
+    def _answer(self, req_id: Any, method: str, params: dict[str, Any]) -> None:
+        """Carry out a request and send its result."""
+        try:
+            started = time.monotonic()
+            self._active_dispatch_method = method
+            self._active_dispatch_started = started
             try:
-                result = self._dispatch(method_name, params)
+                result = self._dispatch(method, params)
             finally:
-                elapsed = time.monotonic() - self._active_dispatch_started
+                elapsed = time.monotonic() - started
                 slow_threshold = float(os.environ.get("OPENWAND_UI_SLOW_DISPATCH_SECONDS", "1.0"))
-                if elapsed >= slow_threshold:
-                    self._write_slow_dispatch_log(method_name, elapsed)
+                if elapsed >= slow_threshold and method not in _WAITS_FOR_USER:
+                    self._write_slow_dispatch_log(method, elapsed)
                 self._active_dispatch_method = ""
                 self._active_dispatch_started = 0.0
             self._respond(req_id, True, result=result)
@@ -2739,6 +2835,8 @@ class QtProtocolHost:
             return self._action_progress(**params)
         if method == "ui.privacy.review.request":
             return self._privacy_review_request(**params)
+        if method == "ui.decision.close":
+            return _close_decision(**params)
         if method == "ui.show_chat":
             return self._show_chat(force_new=bool(params.get("new", False)))
         if method == "ui.show_settings":
@@ -4949,11 +5047,13 @@ class QtProtocolHost:
         """Ask the user to approve a live model file write/edit."""
         if str(params.get("kind") or "") in {"user_input", "mcp_elicitation"}:
             return self._harness_interaction_request(**params)
-        action, path, text = _live_file_approval_summary(params)
+        approval_id = str(params.get("approval_id") or "")
+        if approval_id in _ENDED_DECISIONS:
+            return {"approved": False, "feedback": "", "surface": "stopped"}
+        text = approval_text(params)
         state: dict[str, Any] = {"done": False, "approved": False, "feedback": "", "surface": ""}
         loop = None
-        chat_resolver = {"fn": None}
-        chat_panel = {"shown": False}
+        close_in_chat: list[Callable[[bool, str], None]] = []
 
         def finish(surface: str, value: bool, feedback: str = "") -> None:
             if state["done"]:
@@ -4962,17 +5062,19 @@ class QtProtocolHost:
             state["approved"] = bool(value)
             state["feedback"] = str(feedback or "").strip()
             state["surface"] = surface
-            if surface != "chat" and callable(chat_resolver["fn"]):
+            for close in close_in_chat:
                 try:
-                    chat_resolver["fn"](bool(value), str(feedback or ""))
+                    close(bool(value), str(feedback or ""))
                 except Exception:
                     traceback.print_exc()
-            if surface == "chat":
+            if surface != "bubble":
                 try:
                     bubble = self._ensure_bubble()
-                    thinking = getattr(bubble, "start_thinking", None)
-                    if callable(thinking):
-                        thinking()
+                    if surface == "chat":  # the bubble still asks, but the work goes on
+                        bubble.start_thinking()
+                    else:
+                        bubble.clear()
+                    bubble.show_held_back()
                 except Exception:
                     pass
             if loop is not None:
@@ -4987,8 +5089,6 @@ class QtProtocolHost:
                     self._show_chat(force_new=False)
             except Exception:
                 traceback.print_exc()
-            if chat_panel["shown"]:
-                return True
             chat = self._chat
             if chat is None or not chat.isVisible():
                 return False
@@ -5001,10 +5101,9 @@ class QtProtocolHost:
                 bool((result or {}).get("approved")) if isinstance(result, dict) else False,
                 str((result or {}).get("feedback") or "") if isinstance(result, dict) else "",
             )
-            request_params["_register_resolver"] = lambda resolver: chat_resolver.update({"fn": resolver})
+            request_params["_register_resolver"] = close_in_chat.append
             result = request(request_params)
             if isinstance(result, dict) and result.get("shown"):
-                chat_panel["shown"] = True
                 if "approved" in result and result.get("approved"):
                     finish("chat", bool(result.get("approved")), str(result.get("feedback") or ""))
                 return True
@@ -5013,7 +5112,8 @@ class QtProtocolHost:
         chat_shown = show_chat_panel()
         bubble_result = self._live_file_approval_bubble(
             dict(params),
-            text,
+            text.for_bubble(),
+            still_asks=lambda: not state["done"],
             on_decision=lambda value, feedback="": finish("bubble", bool(value), str(feedback or "")),
             on_feedback=show_chat_panel,
         )
@@ -5023,7 +5123,8 @@ class QtProtocolHost:
                 from PySide6.QtCore import QEventLoop
 
                 loop = QEventLoop()
-                loop.exec()
+                with _open_decision(approval_id, lambda: finish("stopped", False), show_chat_panel):
+                    loop.exec()
             return {
                 "approved": bool(state["approved"]),
                 "feedback": str(state.get("feedback") or "").strip(),
@@ -5039,24 +5140,24 @@ class QtProtocolHost:
 
         from PySide6.QtWidgets import QMessageBox
 
-        details = params.get("details") if isinstance(params.get("details"), dict) else {}
-        diff = str(params.get("diff") or details.get("diff") or "").strip()
-
         box = QMessageBox(self._chat or self._overlay)
         box.setIcon(QMessageBox.Icon.Warning)
-        box.setWindowTitle(t("Approve this file change?"))
-        box.setText(text)
-        box.setInformativeText(t("Approve this file change?"))
-        if diff:
-            box.setDetailedText(diff[:20000])
+        box.setWindowTitle(text.question)
+        box.setText("\n".join(text.lines))
+        box.setInformativeText(text.question)
+        if text.preview:
+            box.setDetailedText(text.preview[:20000])
         box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
         box.setDefaultButton(QMessageBox.StandardButton.No)
-        approved = box.exec() == QMessageBox.StandardButton.Yes
+        with _open_decision(approval_id, box.reject):
+            approved = box.exec() == QMessageBox.StandardButton.Yes
         return {"approved": bool(approved), "feedback": "", "surface": "modal"}
 
     def _harness_interaction_request(
         self,
+        approval_id: str = "",
         kind: str = "",
+        asker: str = "",
         questions: list[dict[str, Any]] | None = None,
         server_name: str = "",
         mode: str = "form",
@@ -5065,7 +5166,7 @@ class QtProtocolHost:
         requested_schema: dict[str, Any] | None = None,
         **_extra: Any,
     ) -> dict[str, Any]:
-        """Collect Codex request_user_input or MCP elicitation responses."""
+        """Let the user answer an agent's questions, or fill in what an MCP server asks for."""
         from PySide6.QtCore import QUrl
         from PySide6.QtGui import QDesktopServices
         from PySide6.QtWidgets import (
@@ -5090,25 +5191,11 @@ class QtProtocolHost:
         fields: list[tuple[str, Any]] = []
 
         if kind == "user_input":
-            dialog.setWindowTitle(t("ChatGPT needs your input"))
-            for index, raw in enumerate(questions or []):
-                question = raw if isinstance(raw, dict) else {}
-                prompt = QLabel(str(question.get("question") or question.get("header") or "Question"), dialog)
-                prompt.setWordWrap(True)
-                root.addWidget(prompt)
-                options = [item for item in question.get("options") or [] if isinstance(item, dict)]
-                if options:
-                    editor = QComboBox(dialog)
-                    for option in options:
-                        editor.addItem(str(option.get("label") or ""), str(option.get("label") or ""))
-                    editor.setEditable(bool(question.get("isOther")))
-                else:
-                    editor = QLineEdit(dialog)
-                    if bool(question.get("isSecret")):
-                        editor.setEchoMode(QLineEdit.EchoMode.Password)
-                editor.setObjectName(f"harnessQuestion_{question.get('id') or index}")
-                root.addWidget(editor)
-                fields.append((str(question.get("id") or index), editor))
+            dialog.setWindowTitle(t("{server} needs your input").format(server=asker))
+            asked = [
+                (str(question.get("id") or index), _QuestionFields(question, dialog, root))
+                for index, question in enumerate(questions or []) if isinstance(question, dict)
+            ]
             buttons = QDialogButtonBox(
                 QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
                 parent=dialog,
@@ -5116,12 +5203,9 @@ class QtProtocolHost:
             buttons.accepted.connect(dialog.accept)
             buttons.rejected.connect(dialog.reject)
             root.addWidget(buttons)
-            if dialog.exec() != QDialog.DialogCode.Accepted:
+            if not _exec_decision(dialog, approval_id):
                 return {"approved": False, "answers": {}, "surface": "harness_input"}
-            answers: dict[str, dict[str, list[str]]] = {}
-            for question_id, editor in fields:
-                value = editor.currentText() if isinstance(editor, QComboBox) else editor.text()
-                answers[question_id] = {"answers": [str(value)]}
+            answers = {question_id: {"answers": question.answers()} for question_id, question in asked}
             return {"approved": True, "answers": answers, "surface": "harness_input"}
 
         title = t("MCP server request")
@@ -5177,7 +5261,7 @@ class QtProtocolHost:
         accept.clicked.connect(dialog.accept)
         decline.clicked.connect(dialog.reject)
         root.addWidget(buttons)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
+        if not _exec_decision(dialog, approval_id):
             return {
                 "approved": False,
                 "action": "decline",
@@ -5355,6 +5439,7 @@ class QtProtocolHost:
         request: dict[str, Any],
         text: str,
         *,
+        still_asks: Callable[[], bool],
         on_decision=None,
         on_feedback=None,
     ) -> dict[str, Any]:
@@ -5400,6 +5485,7 @@ class QtProtocolHost:
             on_approve=lambda: finish(True),
             on_feedback=request_changes,
             on_decline=lambda: finish(False),
+            still_asks=still_asks,
         )
         if not isinstance(result, dict) or not result.get("actionable"):
             return {"shown": False, "approved": False}
@@ -5975,6 +6061,7 @@ class QtProtocolHost:
             self._chat.raise_()
             self._chat.activateWindow()
             self._restore_external_reply_stream()
+            _show_decisions_in_chat()
             self._chat.request_context_preview()
             self.emit("ui.chat.message_actions.requested", {})
             return {"shown": True, "reused": True}
@@ -6027,6 +6114,7 @@ class QtProtocolHost:
                 self._chat.raise_()
                 self._chat.activateWindow()
                 self._restore_external_reply_stream()
+                _show_decisions_in_chat()
             self.emit("ui.chat.message_actions.requested", {})
         finally:
             if watchdog is not None:
@@ -6999,7 +7087,7 @@ class QtProtocolHost:
             cancel_button.clicked.connect(lambda: _choose_injection("cancel"))
             layout.addWidget(buttons)
             dialog.resize(760, 620)
-            _exec_review_dialog(dialog)
+            _exec_review_dialog(dialog, approval_id)
             return {
                 "approval_id": approval_id,
                 "approved": decision == "full",
@@ -7068,7 +7156,7 @@ class QtProtocolHost:
         cancel_button.clicked.connect(lambda: _choose("cancel"))
         layout.addWidget(buttons)
         dialog.resize(760, 620)
-        _exec_review_dialog(dialog)
+        _exec_review_dialog(dialog, approval_id)
         return {
             "approval_id": approval_id,
             "approved": decision in {"redacted", "full"},

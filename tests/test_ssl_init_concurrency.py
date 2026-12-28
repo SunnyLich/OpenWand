@@ -169,6 +169,7 @@ class DynamicClientCachingTests(unittest.TestCase):
 
         fake_mod = types.ModuleType("anthropic")
         fake_mod.Anthropic = FakeAnthropic
+        fake_mod.DefaultHttpxClient = dict
 
         with mock.patch.object(native_locks, "_IS_MAC", True), \
              mock.patch.dict(sys.modules, {"anthropic": fake_mod}):

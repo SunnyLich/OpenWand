@@ -16,7 +16,8 @@ tolerates out-of-order responses.
 
 Lifecycle:
   - ``__shutdown__``  -> ack and exit.
-  - ``brain.cancel {"target": <id>}``  -> flag the target stream's context.
+  - ``brain.cancel {"target": <id>}``  -> stop the target stream: its context's stop
+    signal cuts model calls, tools and agent programs short.
   - EOF on stdin (host closed the pipe)  -> exit.
 """
 from __future__ import annotations
@@ -88,6 +89,7 @@ def _main() -> int:
     sys.stdout = sys.stderr
     stdin = sys.stdin.buffer
 
+    from core.stop_signal import StoppedByUser
     from openwand_brain import protocol
     from openwand_brain.handlers import HANDLERS, STREAMING, StreamContext
 
@@ -145,17 +147,24 @@ def _main() -> int:
         if fn is None:
             respond(req_id, False, error=f"unknown method: {method!r}")
             return
+        ctx: StreamContext | None = None
+
+        def respond_stopped() -> None:
+            print(f"[brain] {method} stopped by the user", file=sys.stderr, flush=True)
+            respond(req_id, False, error="Stopped by the user", user_cancelled=True)
+
         try:
             if method in STREAMING:
                 ctx = StreamContext(emit_event, req_id)
                 with active_lock:
                     queued_streams.discard(req_id)
                     if req_id in cancel_before_start:
-                        ctx.cancelled = True
+                        ctx.stop_signal.stop()
                         cancel_before_start.discard(req_id)
                     active[req_id] = ctx
                 try:
-                    result = fn(ctx, **params)
+                    with ctx.stop_signal.governs_this_thread():
+                        result = fn(ctx, **params)
                 finally:
                     with active_lock:
                         active.pop(req_id, None)
@@ -164,7 +173,13 @@ def _main() -> int:
             else:
                 result = fn(**params)
             respond(req_id, True, result=result)
+        except StoppedByUser:
+            respond_stopped()
         except Exception as exc:  # noqa: BLE001 -- reported to host + stderr
+            if ctx is not None and ctx.cancelled:
+                # Work cut short can fail in its own way. The user still only stopped it.
+                respond_stopped()
+                return
             _log_handler_error(method, exc)
             info = getattr(exc, "provider_error", None)
             message = info.get("message", str(exc)) if isinstance(info, dict) else str(exc)
@@ -189,10 +204,10 @@ def _main() -> int:
             with active_lock:
                 ctx = active.get(target)
                 queued = target in queued_streams
-                if ctx is not None:
-                    ctx.cancelled = True
-                elif queued:
+                if ctx is None and queued:
                     cancel_before_start.add(target)
+            if ctx is not None:
+                ctx.stop_signal.stop()
             respond(req.get("id"), True, result={"cancelled": ctx is not None or queued})
             continue
 

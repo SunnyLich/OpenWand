@@ -19,6 +19,7 @@ from core.llm_clients.adapter_protocol import (
     validate_call_ids,
 )
 from core.llm_clients.image_output import merge_images
+from core.stop_signal import current_stop_signal
 
 
 @dataclass(frozen=True)
@@ -125,6 +126,8 @@ class ToolExecutionGuard:
 
     def __init__(self, request: ChatToolRequest, executor: ChatToolExecutor, max_calls: int):
         self.request, self.executor = request, executor
+        # Taken here: an SDK may run its tools on a thread that doesn't know the question.
+        self.stop_signal = current_stop_signal()
         self.max_calls = max(0, max_calls)
         self.invoked = 0
         self.seen: set[str] = set()
@@ -143,6 +146,7 @@ class ToolExecutionGuard:
             raise
 
     def execute(self, call: OpenWandToolCall) -> OpenWandToolResult:
+        self.stop_signal.raise_if_stopped()
         self.check_batch([call])
         self.seen.add(call.id)
         error = call.validation_error

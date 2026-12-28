@@ -29,6 +29,8 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from core.stop_signal import StopSignal
+
 # Keep optional-dependency chatter off the protocol channel's stderr mirror.
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
@@ -62,15 +64,25 @@ class StreamContext:
     """Passed to streaming handlers; ``emit`` tags events with the request id so
     the host can route partial output back to the originating call."""
 
-    __slots__ = ("_emit", "req_id", "cancelled", "screen_guide_apps")
+    __slots__ = ("_emit", "req_id", "stop_signal", "screen_guide_apps")
 
     def __init__(self, emit: Callable[[str, Any, Any], None], req_id: Any) -> None:
         """Initialize the stream context instance."""
         self._emit = emit          # (event_name, data, req_id) -> None
         self.req_id = req_id
-        self.cancelled = False
+        self.stop_signal = StopSignal()
         # Open programs the screen guide may run in this turn (names only).
         self.screen_guide_apps: list[str] = []
+
+    @property
+    def cancelled(self) -> bool:
+        """Whether the user stopped this request."""
+        return self.stop_signal.stopped
+
+    @cancelled.setter
+    def cancelled(self, value: bool) -> None:
+        if value:
+            self.stop_signal.stop()
 
     def emit(self, event: str, data: Any = None) -> None:
         """Emit a stream event tagged with this context's request id."""
@@ -1957,8 +1969,8 @@ def _sweep_stale_harness_images(directory: Path) -> None:
 def _write_harness_images(images_b64: Sequence[str]) -> list[str]:
     """Materialize captured images as files a harness ingests by path.
 
-    Codex embeds the bytes into its thread when the turn starts, so these
-    files only need to outlive the turn; callers delete them afterwards via
+    Each harness reads them when the turn starts, so these files only need to
+    outlive the turn; callers delete them afterwards via
     ``_delete_harness_images``.
     """
     from core.system.paths import USER_DATA_DIR
@@ -2035,8 +2047,8 @@ def _run_live_harness(
 ) -> dict[str, Any]:
     """Run an external harness turn and map its events onto OpenWand's live stream.
 
-    ``screen_guide`` offers OpenWand's screen guide to the Claude harness when
-    the supervisor found an app to guide for this turn.
+    ``screen_guide`` offers OpenWand's screen guide to the harness when the
+    supervisor found an app to guide for this turn.
     """
     from core.harness_clients import run_harness
 
@@ -4132,7 +4144,10 @@ def brain_agent_run(ctx: StreamContext, spec: Any = None, log_root: str | None =
         ctx.emit("agent.trace", {"entry": entry})
 
     try:
-        run_dir = runner.run(task_spec, on_log, on_trace)
+        # The run ends itself at its next checkpoint and writes its report. Cutting
+        # a model call short would skip that, so its calls don't follow this request's stop.
+        with StopSignal().governs_this_thread():
+            run_dir = runner.run(task_spec, on_log, on_trace)
     finally:
         stop_watch.set()
         with _AGENT_RUN_CONTROLS_LOCK:
