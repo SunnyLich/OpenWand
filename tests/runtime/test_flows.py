@@ -2234,7 +2234,8 @@ def test_intent_stale_selection_offers_off_by_default_chip():
     assert chips["selection"]["stale"] is True
     assert "earlier words" in chips["selection"]["preview"]
     assert chips["selection"]["tokens"].startswith("~")
-    assert "not attached" in chips["selection"]["warning"]
+    assert "not attached" in chips["selection"]["off_note"]
+    assert chips["selection"]["warning"] == ""  # shown once it is on, when "not attached" is no longer true
 
 
 def test_intent_stale_selection_attaches_when_chip_toggled_on():
@@ -2313,6 +2314,7 @@ def test_linux_intent_selection_context_is_off_by_default():
         assert chips["selection"]["capture_on_enable"] is False
         assert chips["selection"]["preview"] == "last selected words"
         assert chips["selection"]["tokens"].startswith("~")
+        assert "not attached" in chips["selection"]["off_note"]
 
         ui.emit("ui.intent.chosen", {"prompt": "do not use selection"})
 

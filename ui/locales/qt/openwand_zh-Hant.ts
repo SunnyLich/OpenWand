@@ -6944,5 +6944,7 @@ OpenWand 將關閉以完成重設。之後重新開啟即可從全新狀態開�
     <message><source>Could not open a terminal for the installation.</source><translation>無法開啟終端機進行安裝。</translation></message>
     <message><source>ChatGPT needs the Codex CLI, which is not installed. Open Settings &gt; General and click Install Codex CLI.</source><translation>ChatGPT 需要 Codex CLI，但尚未安裝。請開啟「設定」&gt;「通用」，然後按「安裝 Codex CLI」。</translation></message>
     <message><source>Claude Agent needs Claude Code, which is not installed. Open Settings &gt; General and click Install Claude Code.</source><translation>Claude Agent 需要 Claude Code，但尚未安裝。請開啟「設定」&gt;「通用」，然後按「安裝 Claude Code」。</translation></message>
+    <message><source>Selection captured from the last focused app but not attached. Toggle Selection on to attach it.</source><translation>已從你上次使用的應用程式取得選取內容，但尚未附加。開啟「選取內容」即可附加。</translation></message>
+    <message><source>Earlier selection available but not attached (it may no longer be highlighted). Toggle Selection on to attach it.</source><translation>有先前的選取內容，但尚未附加（現在可能已取消選取）。開啟「選取內容」即可附加。</translation></message>
   </context>
 </TS>

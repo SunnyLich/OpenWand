@@ -5201,7 +5201,8 @@ class ChatWindow(QWidget):
             if item is None:
                 continue
             tokens = str(item.get("tokens") or _deferred_token_label())
-            warning = str(item.get("warning") or "")
+            off_note = item.get("off_note") if state == "off" else ""
+            warning = str(off_note or item.get("warning") or "")
             self._set_context_chip_display(chip, source, state, tokens, warning)
 
     def _show_context_policy_menu(self, source: str) -> None:

@@ -1974,7 +1974,7 @@
         "macos"
       ],
       "schedule": "github-actions",
-      "node_count": 70
+      "node_count": 71
     },
     {
       "path": "tests/test_intent_overlay_keyboard_hook.py",

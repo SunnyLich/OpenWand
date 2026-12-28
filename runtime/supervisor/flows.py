@@ -9878,23 +9878,21 @@ class FlowController:
             if linux_selection_off_by_default
             else ("on" if selected_context_text else "off")
         )
+        selected_warning = self._context_warning(
+            self._estimate_context_tokens(selected_context_text or stale_selected_text)
+        )
         if selected_context_text and linux_selection_off_by_default:
-            selected_warning = (
+            selected_off_note = t(
                 "Selection captured from the last focused app but not attached. "
                 "Toggle Selection on to attach it."
             )
-        elif selected_context_text:
-            selected_warning = self._context_warning(
-                self._estimate_context_tokens(selected_context_text),
-                available=True,
-            )
         elif stale_selected_text:
-            selected_warning = (
+            selected_off_note = t(
                 "Earlier selection available but not attached (it may no "
                 "longer be highlighted). Toggle Selection on to attach it."
             )
         else:
-            selected_warning = ""
+            selected_off_note = ""
 
         screenshot_state = "on" if (screenshot_mode == "auto" or (pending and pending.screenshot_b64)) else (
             "auto" if screenshot_mode == "model" else "off"
@@ -10018,6 +10016,7 @@ class FlowController:
                     selected_warning,
                     selected_redactions,
                 ),
+                "off_note": selected_off_note,
             },
             {
                 "id": "clipboard",

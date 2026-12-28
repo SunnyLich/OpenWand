@@ -6940,5 +6940,7 @@ OpenWand se cerrará para completar el restablecimiento. Ábrelo de nuevo para e
     <message><source>Could not open a terminal for the installation.</source><translation>No se pudo abrir un terminal para la instalación.</translation></message>
     <message><source>ChatGPT needs the Codex CLI, which is not installed. Open Settings &gt; General and click Install Codex CLI.</source><translation>ChatGPT necesita Codex CLI, que no está instalado. Abre Configuración &gt; General y haz clic en «Instalar Codex CLI».</translation></message>
     <message><source>Claude Agent needs Claude Code, which is not installed. Open Settings &gt; General and click Install Claude Code.</source><translation>Claude Agent necesita Claude Code, que no está instalado. Abre Configuración &gt; General y haz clic en «Instalar Claude Code».</translation></message>
+    <message><source>Selection captured from the last focused app but not attached. Toggle Selection on to attach it.</source><translation>Se ha capturado la selección de la última aplicación activa, pero no se ha adjuntado. Activa Selección para adjuntarla.</translation></message>
+    <message><source>Earlier selection available but not attached (it may no longer be highlighted). Toggle Selection on to attach it.</source><translation>Hay una selección anterior disponible, pero no adjunta (puede que ya no esté resaltada). Activa Selección para adjuntarla.</translation></message>
   </context>
 </TS>

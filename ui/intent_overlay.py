@@ -1820,9 +1820,10 @@ class IntentOverlay(QWidget):
                     key,
                 )
 
-            warning = "" if state == "off" else str(item.get("warning") or "").strip()
-            if warning:
-                self._warning_rects.append((rect, warning))
+            # What a source costs matters while it is on; that it is left out, while it is off.
+            note = str(item.get("off_note" if state == "off" else "warning") or "").strip()
+            if note:
+                self._warning_rects.append((rect, note))
 
             label = {
                 "Browser/Web": "Browser",
